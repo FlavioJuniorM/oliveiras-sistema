@@ -15,7 +15,7 @@ async function main() {
   console.log(`[DIAG-FRANCA] ${contas.length} conta(s)`);
   for (const c of contas) {
     console.log(
-      `[DIAG-FRANCA] id=${c.id.slice(0, 8)} forn="${c.fornecedor}" desc="${c.descricao}" valor=${c.valor} pago=${c.valorPago} status=${c.status} lanc=${d(c.dataLancamento)} venc=${d(c.vencimento)} vencOrig=${d(c.vencimentoOriginal)} pgto=${d(c.dataPagamento)} grupo=${c.grupoBoleto?.slice(0, 8) ?? "-"} criado=${c.criadoEm.toISOString()}`
+      `[DIAG-FRANCA] id=${c.id.slice(0, 8)} forn="${c.fornecedor}" desc="${c.descricao}" valor=${c.valor} pago=${c.valorPago} status=${c.status} lanc=${d(c.dataLancamento)} venc=${d(c.vencimento)} vencOrig=${d(c.vencimentoOriginal)} pgto=${d(c.dataPagamento)} grupo=${c.grupoBoleto?.slice(0, 8) ?? "-"}`
     );
   }
   const logs = await prisma.log.findMany({
