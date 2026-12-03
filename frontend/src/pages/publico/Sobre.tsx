@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { feriadosDoAno } from "../../lib/diasUteis";
+import { api } from "../../lib/api";
 
 /**
  * Tela "Sobre" para o monitor dos clientes: relógio, horários, WhatsApp, Instagram e site, com QR Codes.
@@ -43,14 +44,123 @@ function QR({ texto, rotulo, detalhe }: { texto: string; rotulo: string; detalhe
   );
 }
 
+// ───────────── Vitrine dos cortes (fotos do site, preços do sistema) ─────────────
+
+const CORTES = [
+  { nome: "Picanha", produto: "PICANHA", foto: "/cortes/picanha.webp", dica: "A estrela do churrasco" },
+  { nome: "Costela gaúcha", produto: "COSTELA GAUCHA", foto: "/cortes/costela-gaucha.webp", dica: "O Rei da Costela" },
+  { nome: "Fraldinha", produto: "FRALDINHA", foto: "/cortes/fraldinha.webp", dica: "Macia e suculenta" },
+  { nome: "Contrafilé", produto: "CONTRA FILE", foto: "/cortes/contrafile.webp", dica: "Bife e churrasco" },
+  { nome: "Filé mignon", produto: "FILE MIGNON", foto: "/cortes/file-mignon.webp", dica: "O mais macio" },
+  { nome: "Alcatra", produto: "ALCATRA", foto: "/cortes/alcatra.webp", dica: "Versátil no dia a dia" },
+  { nome: "Maminha", produto: "MAMINHA", foto: "/cortes/maminha.webp", dica: "Ótima na brasa" },
+  { nome: "Cupim", produto: "CUPIM", foto: "/cortes/cupim.webp", dica: "Assado lento" },
+  { nome: "Patinho", produto: "PATINHO", foto: "/cortes/patinho.webp", dica: "Magro, para o dia a dia" },
+];
+const POR_TELA = 4;
+const TELAS_CORTES = Math.ceil(CORTES.length / POR_TELA);
+const TEMPO_PRINCIPAL = 20_000;
+const TEMPO_CORTES = 12_000;
+
+const moeda = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+function TelaCortes({ indice, precos }: { indice: number; precos: Map<string, { preco: number; unidade: string }> }) {
+  // Quatro cortes por tela; a última completa com os primeiros
+  const lista = Array.from({ length: POR_TELA }, (_, i) => CORTES[(indice * POR_TELA + i) % CORTES.length]);
+  return (
+    <div className="flex min-h-screen flex-col bg-[#0b0b0b] p-6 text-white lg:p-10">
+      <div className="flex items-end justify-between gap-6">
+        <div>
+          <p className="text-sm font-semibold uppercase tracking-[0.35em] text-white/50 lg:text-base">Casa de Carnes Oliveiras</p>
+          <p className="font-display text-5xl uppercase leading-none lg:text-7xl">Cortes da casa</p>
+        </div>
+        <img src="/logo-oliveiras.png" alt="" className="h-20 w-20 rounded-full bg-white object-contain p-1 lg:h-28 lg:w-28" />
+      </div>
+      <div className="mt-6 grid flex-1 grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4 lg:mt-10">
+        {lista.map((c, i) => {
+          const p = precos.get(c.produto);
+          return (
+            <div key={`${c.produto}-${i}`} className="flex flex-col overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-b from-[#1a1a1a] to-[#0d0d0d] shadow-2xl">
+              {/* Foto sobre a bancada de madeira */}
+              <div className="flex flex-1 flex-col justify-center pt-6">
+                <div className="relative z-10 mx-5 aspect-[4/3] overflow-hidden xl:aspect-square rounded-2xl shadow-[0_24px_40px_-12px_rgba(0,0,0,0.9)]">
+                  <img src={c.foto} alt={c.nome} className="h-full w-full object-cover" />
+                </div>
+                <div aria-hidden className="relative -mt-8 h-16 bg-[linear-gradient(180deg,#7a4a24_0%,#5c3519_45%,#3d2310_100%)] shadow-inner">
+                  <div className="absolute inset-0 opacity-30 [background-image:repeating-linear-gradient(90deg,transparent_0,transparent_38px,rgba(0,0,0,0.35)_39px,transparent_41px)]" />
+                </div>
+              </div>
+              <div className="px-5 pb-6 pt-4">
+                <p className="whitespace-nowrap font-display text-4xl uppercase leading-none lg:text-[2.75rem]">{c.nome}</p>
+                <p className="mt-1 text-base text-white/60 lg:text-lg">{c.dica}</p>
+                <p className="mt-3 font-display text-4xl text-gold lg:text-5xl">
+                  {p ? <>{moeda(p.preco)}<span className="ml-1 text-xl text-white/60 lg:text-2xl">/{p.unidade}</span></> : <span className="text-2xl text-white/60">Consulte no balcão</span>}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-6 text-center text-lg text-white/60">Peça pelo WhatsApp <strong className="text-white">{LOJA.whatsapp}</strong> · Preços por quilo, sujeitos a alteração</p>
+    </div>
+  );
+}
+
+/** Tela do monitor: alterna a tela principal (relógio e contatos) com a vitrine dos cortes. ?fixa=1 mostra só a principal. */
 export function Sobre() {
   const [agora, setAgora] = useState(new Date());
+  const [tela, setTela] = useState(0); // 0 = principal; 1..N = cortes
+  const [precos, setPrecos] = useState<Map<string, { preco: number; unidade: string }>>(new Map());
+  const fixa = new URLSearchParams(window.location.search).get("fixa") === "1";
+
   useEffect(() => {
     const id = window.setInterval(() => setAgora(new Date()), 1000);
     return () => window.clearInterval(id);
   }, []);
   useEffect(() => { document.title = "Casa de Carnes Oliveiras"; }, []);
 
+  // Preços do sistema (atualiza a cada 10 minutos)
+  useEffect(() => {
+    const carregar = () => api<{ nome: string; preco: string | number; unidadeMedida: string; status: string }[]>("/publico/catalogo")
+      .then((lista) => setPrecos(new Map(lista.filter((p) => p.status === "ATIVO").map((p) => [p.nome.toUpperCase(), { preco: Number(p.preco), unidade: p.unidadeMedida || "kg" }]))))
+      .catch(() => undefined);
+    carregar();
+    const id = window.setInterval(carregar, 10 * 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Troca de tela
+  useEffect(() => {
+    if (fixa) return;
+    const id = window.setTimeout(() => setTela((t) => (t + 1) % (TELAS_CORTES + 1)), tela === 0 ? TEMPO_PRINCIPAL : TEMPO_CORTES);
+    return () => window.clearTimeout(id);
+  }, [tela, fixa]);
+  // Setas do teclado para passar na mão
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === "ArrowRight") setTela((t) => (t + 1) % (TELAS_CORTES + 1));
+      if (e.key === "ArrowLeft") setTela((t) => (t + TELAS_CORTES) % (TELAS_CORTES + 1));
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, []);
+
+  return (
+    <div className="relative">
+      <div key={tela} className="animate-[aparecer_0.8s_ease-out]">
+        {tela === 0 ? <TelaPrincipal agora={agora} /> : <TelaCortes indice={tela - 1} precos={precos} />}
+      </div>
+      {!fixa && (
+        <div className="pointer-events-none fixed bottom-3 left-1/2 flex -translate-x-1/2 gap-2">
+          {Array.from({ length: TELAS_CORTES + 1 }, (_, i) => <span key={i} className={`h-2 rounded-full transition-all ${i === tela ? "w-8 bg-white" : "w-2 bg-white/35"}`} />)}
+        </div>
+      )}
+      <style>{`@keyframes aparecer { from { opacity: 0 } to { opacity: 1 } }`}</style>
+    </div>
+  );
+}
+
+function TelaPrincipal({ agora }: { agora: Date }) {
   const { abre, fecha, feriado } = horarioDoDia(agora);
   const hora = agora.getHours() + agora.getMinutes() / 60;
   const aberto = hora >= abre && hora < fecha;
