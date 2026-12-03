@@ -1,3 +1,4 @@
+import { CHAVE_PIX, CIDADE_PIX, NOME_PIX, pixCopiaECola } from "../../lib/pix";
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Card, CardSubtitulo, CardTitulo } from "../../components/ui/Card";
@@ -23,40 +24,8 @@ export const EMPRESA = {
   consultadoEm: "15/11/2026",
 };
 
-const CHAVE_PIX = EMPRESA.cnpj.replace(/\D/g, ""); // chave Pix = CNPJ (só números)
-const NOME_PIX = "CASA DE CARNES OLIVEIRAS"; // até 25 letras, sem acento
-const CIDADE_PIX = "OSASCO";
 
-// ───────────── Pix "copia e cola" (BR Code estático, padrão do Banco Central) ─────────────
-
-function campo(id: string, valor: string) {
-  return `${id}${String(valor.length).padStart(2, "0")}${valor}`;
-}
-
-function crc16(texto: string) {
-  let crc = 0xffff;
-  for (let i = 0; i < texto.length; i++) {
-    crc ^= texto.charCodeAt(i) << 8;
-    for (let b = 0; b < 8; b++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
-  }
-  return crc.toString(16).toUpperCase().padStart(4, "0");
-}
-
-/** Código Pix sem valor fixo: quem paga digita o valor no app do banco. */
-export function pixCopiaECola() {
-  const conta = campo("00", "BR.GOV.BCB.PIX") + campo("01", CHAVE_PIX);
-  const corpo =
-    campo("00", "01") +
-    campo("26", conta) +
-    campo("52", "0000") +
-    campo("53", "986") +
-    campo("58", "BR") +
-    campo("59", NOME_PIX) +
-    campo("60", CIDADE_PIX) +
-    campo("62", campo("05", "***")) +
-    "6304";
-  return corpo + crc16(corpo);
-}
+export { pixCopiaECola };
 
 async function copiar(texto: string) {
   try {

@@ -1,3 +1,4 @@
+import { Janela } from "../../components/ui/Janela";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { AvisoDuplicidade, useDuplicidade } from "../../components/ui/Duplicidade";
 import { api, ErroApi } from "../../lib/api";
@@ -140,17 +141,7 @@ export function Fornecedores() {
 }
 
 function Modal({ titulo, onFechar, children }: { titulo: string; onFechar: () => void; children: React.ReactNode }) {
-  return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 sm:items-center sm:px-4" onClick={onFechar}>
-      <div role="dialog" aria-modal="true" aria-label={titulo} className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-card bg-surface p-5 shadow-2xl sm:rounded-card sm:p-6" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start justify-between gap-3">
-          <p className="font-display text-2xl uppercase text-ink">{titulo}</p>
-          <button type="button" onClick={onFechar} aria-label="Fechar" className="h-10 w-10 shrink-0 text-2xl text-muted">×</button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
+  return <Janela titulo={titulo} onFechar={onFechar} largura="max-w-2xl">{children}</Janela>;
 }
 
 function ModalFornecedor({ fornecedor, onFechar, onSalvo }: { fornecedor?: Fornecedor; onFechar: () => void; onSalvo: () => void }) {

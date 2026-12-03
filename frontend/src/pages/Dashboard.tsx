@@ -5,6 +5,7 @@ import { DashboardData } from "../types";
 import { Card, CardSubtitulo, CardTitulo } from "../components/ui/Card";
 import { KpiCard } from "../components/ui/KpiCard";
 import { StatusBadge } from "../components/ui/StatusBadge";
+import { PainelHoje } from "./Hoje";
 
 export function Dashboard() {
   const [dados, setDados] = useState<DashboardData | null>(null);
@@ -16,16 +17,17 @@ export function Dashboard() {
       .finally(() => setCarregando(false));
   }, []);
 
-  if (carregando) {
-    return <p className="text-muted">Carregando painel...</p>;
-  }
-
-  if (!dados) {
-    return <p className="text-muted">Não foi possível carregar o painel agora.</p>;
+  if (carregando || !dados) {
+    return <div className="flex flex-col gap-6"><PainelHoje />{!carregando && <p className="text-muted">Não foi possível carregar a visão do mês agora.</p>}</div>;
   }
 
   return (
     <div className="flex flex-col gap-6">
+      <PainelHoje />
+      <div className="mt-4 border-t border-border pt-6">
+        <p className="font-display text-2xl uppercase text-ink">Visão do mês</p>
+        <p className="text-sm text-muted">Vendas, clientes e produtos do mês</p>
+      </div>
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-7">
         <KpiCard rotulo="Vendas hoje" valor={formatarMoeda(dados.vendasHoje)} destaque />
         <KpiCard rotulo="Recebido hoje" valor={formatarMoeda(dados.recebidoHoje)} tom="sucesso" />

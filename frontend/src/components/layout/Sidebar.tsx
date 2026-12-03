@@ -30,7 +30,7 @@ const GRUPOS: { titulo: string; itens: ItemMenu[] }[] = [
   {
     titulo: "Balcão",
     itens: [
-      { rotulo: "Dashboard", para: "/", icone: IconePainel, somenteAdmin: true },
+      { rotulo: "Hoje", para: "/", icone: IconePainel, somenteAdmin: true },
       { rotulo: "Pedidos do Dia", para: "/pedidos", icone: IconePedidos },
       { rotulo: "Clientes", para: "/clientes", icone: IconeClientes },
       { rotulo: "Carnes / Cortes", para: "/produtos", icone: IconeCarne },

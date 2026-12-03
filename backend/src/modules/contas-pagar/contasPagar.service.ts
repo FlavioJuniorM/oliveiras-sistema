@@ -282,6 +282,29 @@ interface AlterarContaPagarInput {
   observacoes?: string | null;
 }
 
+/**
+ * Desfaz o pagamento de uma conta (marcada como paga por engano): volta a ficar em aberto,
+ * sem valor pago, sem data, sem forma e sem juros. Os anexos continuam (dá para excluir depois).
+ */
+export async function desfazerPagamento(id: string, usuarioId: string) {
+  const conta = await prisma.contaPagar.findUnique({ where: { id } });
+  if (!conta) throw new ErroContaPagar("Conta não encontrada.");
+  if (conta.funcionarioId) throw new ErroContaPagar("Salário de funcionário: desfaça pelo histórico do funcionário.");
+  if (Number(conta.valorPago) <= 0 && conta.status !== "PAGO") throw new ErroContaPagar("Esta conta não tem pagamento para desfazer.");
+  const atualizada = await prisma.contaPagar.update({
+    where: { id },
+    data: { status: "PENDENTE", valorPago: 0, dataPagamento: null, formaPagamento: null, juros: 0 },
+  });
+  await registrarLog({
+    usuarioId,
+    acao: "ALTEROU_CONTA_PAGAR",
+    entidade: "conta_pagar",
+    entidadeId: id,
+    detalhes: `Desfez o pagamento de ${conta.fornecedor} — ${conta.descricao}: estava pago R$ ${Number(conta.valorPago).toFixed(2)}${conta.dataPagamento ? ` em ${formatarDataCalendario(conta.dataPagamento)}` : ""}${conta.formaPagamento ? ` (${conta.formaPagamento})` : ""}${Number(conta.juros) > 0 ? `, juros R$ ${Number(conta.juros).toFixed(2)}` : ""}; voltou para em aberto`,
+  });
+  return atualizada;
+}
+
 /** Corrige os juros/multa de uma conta já paga (ex.: lançou o pagamento e esqueceu os juros). */
 export async function definirJuros(id: string, juros: number, usuarioId: string) {
   const conta = await prisma.contaPagar.findUnique({ where: { id } });

@@ -5,10 +5,27 @@ import { Pedido } from "../../types";
 import { Card } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
+import { linkCobranca, numeroWhatsapp } from "../../lib/whatsapp";
 
 const NOMES_FORMA_RECEBER: Record<string, string> = { DINHEIRO: "Dinheiro", PIX: "Pix", CARTAO_DEBITO: "Cartão de débito", CARTAO_CREDITO: "Cartão de crédito", TRANSFERENCIA: "Transferência", BOLETO: "Boleto", OUTROS: "Outros", A_PRAZO: "A prazo" };
 
 type Situacao = "abertas" | "recebidas" | "canceladas";
+
+function telefoneDe(pedido: Pedido) { return pedido.cliente?.whatsapp || pedido.cliente?.telefone || pedido.telefoneCliente || null; }
+
+/** Botão verde "Cobrar no WhatsApp": abre a conversa com a mensagem e o Pix (com valor) prontos. */
+export function BotaoCobrar({ pedido, compacto = false }: { pedido: Pedido; compacto?: boolean }) {
+  const conta = pedido.contaReceber;
+  if (!conta) return null;
+  const tel = telefoneDe(pedido);
+  const href = linkCobranca({ telefone: tel, cliente: nomeCliente(pedido), numero: pedido.numero, saldo: Number(conta.saldo), vencimento: conta.vencimento });
+  return <a href={href} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
+    title={numeroWhatsapp(tel) ? "Abre o WhatsApp do cliente com a cobrança e o Pix prontos" : "Cliente sem telefone: o WhatsApp abre para você escolher o contato"}
+    className={`inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1f8f4e] font-semibold text-white hover:bg-[#187a42] ${compacto ? "h-9 px-3 text-xs" : "h-11 px-4 text-sm"}`}>
+    <svg aria-hidden viewBox="0 0 24 24" width={compacto ? 14 : 16} height={compacto ? 14 : 16} fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 2.9 2.9 0 0 0-.9 2.2 5 5 0 0 0 1.1 2.7 11.5 11.5 0 0 0 4.4 3.9c1.6.7 2.3.8 3.1.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .2-1.3c-.1-.1-.3-.2-.5-.3Z"/></svg>
+    {compacto ? "Cobrar" : "Cobrar no WhatsApp"}
+  </a>;
+}
 
 function nomeCliente(pedido: Pedido) { return pedido.cliente?.nomeFantasia || pedido.cliente?.razaoSocial || pedido.cliente?.nome || pedido.nomeCliente || "Consumidor final"; }
 function normalizar(texto: string) { return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
@@ -86,7 +103,8 @@ function CartaoConta({ pedido, situacao, onAbrir }: { pedido: Pedido; situacao: 
   const pago = (pedido.pagamentos || []).reduce((t, p) => t + Number(p.valor), 0);
   const total = Number(conta?.valorOriginal ?? pedido.total);
   const pct = total > 0 ? Math.min(100, Math.round((pago / total) * 100)) : 0;
-  return <button type="button" onClick={onAbrir} className={`flex flex-col rounded-card border bg-surface p-5 text-left shadow-card transition hover:border-primary ${vencida ? "border-danger/50" : "border-border"}`}>
+  return <div className={`flex flex-col rounded-card border bg-surface shadow-card transition hover:border-primary ${vencida ? "border-danger/50" : "border-border"}`}>
+    <button type="button" onClick={onAbrir} className="flex flex-1 flex-col p-5 pb-3 text-left">
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
         <p className="truncate font-semibold text-ink">{nomeCliente(pedido)}</p>
@@ -105,8 +123,12 @@ function CartaoConta({ pedido, situacao, onAbrir }: { pedido: Pedido; situacao: 
     </div>
     {situacao === "abertas" && pago > 0 && <div className="mt-3"><div className="h-1.5 overflow-hidden rounded-full bg-background"><div className="h-full rounded-full bg-success" style={{ width: `${pct}%` }} /></div><p className="mt-1 text-[11px] text-muted">Já recebeu {formatarMoeda(pago)} ({pct}%)</p></div>}
     {situacao === "canceladas" && conta?.motivoCancelamento && <p className="mt-3 rounded-lg bg-background px-3 py-2 text-xs text-ink">Motivo: {conta.motivoCancelamento}</p>}
-    <span className="mt-4 border-t border-border pt-3 text-sm font-semibold text-primary">{situacao === "abertas" ? "Receber / alterar / cancelar →" : "Ver detalhes →"}</span>
-  </button>;
+    </button>
+    <div className="flex items-center justify-between gap-2 border-t border-border px-5 py-3">
+      <button type="button" onClick={onAbrir} className="text-sm font-semibold text-primary">{situacao === "abertas" ? "Receber / alterar →" : "Ver detalhes →"}</button>
+      {situacao === "abertas" && <BotaoCobrar pedido={pedido} compacto />}
+    </div>
+  </div>;
 }
 
 type Acao = "receber" | "alterar" | "cancelar";
@@ -139,6 +161,10 @@ function ModalConta({ pedido, onFechar, onAtualizado }: { pedido: Pedido; onFech
           <Bloco titulo="Vencimento" valor={conta ? formatarDataCalendario(conta.vencimento) : "—"} detalhe={emAberto && conta ? textoPrazo(conta.vencimento) : undefined} />
         </div>
         {conta?.observacoes && <p className="mt-3 rounded-lg bg-background px-3 py-2 text-sm text-ink">Obs.: {conta.observacoes}</p>}
+        {emAberto && <div className="mt-3 flex flex-col gap-2 rounded-xl bg-[#1f8f4e]/[0.07] p-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-ink">Mande a cobrança com o Pix já no valor de <strong>{formatarMoeda(conta?.saldo ?? 0)}</strong>.{!telefoneDe(pedido) && <span className="block text-xs text-muted">Cliente sem telefone cadastrado: você escolhe o contato no WhatsApp.</span>}</p>
+          <BotaoCobrar pedido={pedido} />
+        </div>}
 
         {status === "CANCELADO" && <AreaReabrir pedido={pedido} onAtualizado={onAtualizado} />}
 

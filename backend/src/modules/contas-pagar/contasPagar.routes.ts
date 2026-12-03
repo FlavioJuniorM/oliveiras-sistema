@@ -8,6 +8,7 @@ import {
   criarContaPagar,
   criarContaPagarDividida,
   definirJuros,
+  desfazerPagamento,
   definirRecorrencia,
   alterarContaPagar,
   excluirContaPagar,
@@ -157,6 +158,17 @@ contasPagarRouter.patch("/:id/pagar", async (req, res) => {
     if (erro instanceof ErroContaPagar) return res.status(400).json({ erro: erro.message });
     console.error(erro);
     return res.status(500).json({ erro: "Erro interno ao registrar pagamento." });
+  }
+});
+
+// Desfazer um pagamento registrado por engano
+contasPagarRouter.patch("/:id/desfazer-pagamento", async (req, res) => {
+  try {
+    return res.json(await desfazerPagamento(req.params.id, req.usuario!.id));
+  } catch (erro) {
+    if (erro instanceof ErroContaPagar) return res.status(400).json({ erro: erro.message });
+    console.error(erro);
+    return res.status(500).json({ erro: "Erro interno ao desfazer o pagamento." });
   }
 });
 

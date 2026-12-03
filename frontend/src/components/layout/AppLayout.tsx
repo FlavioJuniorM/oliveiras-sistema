@@ -5,7 +5,7 @@ import { Topbar } from "./Topbar";
 import { MenuMobile } from "./MenuMobile";
 
 const TITULOS: Record<string, string> = {
-  "/": "Dashboard",
+  "/": "Hoje",
   "/pedidos/novo": "Novo Pedido",
   "/pedidos": "Pedidos do Dia",
   "/clientes": "Clientes",

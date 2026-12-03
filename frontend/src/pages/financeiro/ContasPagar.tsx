@@ -1,3 +1,4 @@
+import { Janela } from "../../components/ui/Janela";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { AvisoDuplicidade, podeConfirmarDuplicado, useDuplicidade } from "../../components/ui/Duplicidade";
 import { api, ErroApi } from "../../lib/api";
@@ -87,6 +88,7 @@ export function ContasPagar() {
   const [contaExclusao, setContaExclusao] = useState<ContaPagar | null>(null);
   const [visao, setVisao] = useState<"fornecedores" | "lista" | "calendario" | "atrasados">("fornecedores");
   const [contaJuros, setContaJuros] = useState<ContaPagar | null>(null);
+  const [contaDesfazer, setContaDesfazer] = useState<ContaPagar | null>(null);
   const [erro, setErro] = useState("");
 
   async function carregar() {
@@ -132,6 +134,7 @@ export function ContasPagar() {
     onAlterar: (conta: ContaPagar) => setContaEdicao(conta),
     onExcluir: (conta: ContaPagar) => setContaExclusao(conta),
     onJuros: (conta: ContaPagar) => setContaJuros(conta),
+    onDesfazer: (conta: ContaPagar) => setContaDesfazer(conta),
   };
 
   return <div className="flex flex-col gap-5">
@@ -154,10 +157,11 @@ export function ContasPagar() {
     {visao === "calendario" && <CalendarioContas contas={doCalendario} {...acoes} />}
     {visao === "fornecedores" && <ListaPorFornecedor contas={doCalendario} {...acoes} onMudou={carregar} />}
     {visao === "atrasados" && <PagosComAtraso contas={doCalendario} onJuros={acoes.onJuros} />}
-    {visao === "lista" && <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">{visiveis.map((conta) => <CartaoConta key={conta.id} conta={conta} onPagar={() => acoes.onPagar(conta)} onAlterar={() => acoes.onAlterar(conta)} onExcluir={() => acoes.onExcluir(conta)} onJuros={() => acoes.onJuros(conta)} onMudou={carregar} />)}</div>}
+    {visao === "lista" && <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">{visiveis.map((conta) => <CartaoConta key={conta.id} conta={conta} onPagar={() => acoes.onPagar(conta)} onAlterar={() => acoes.onAlterar(conta)} onExcluir={() => acoes.onExcluir(conta)} onJuros={() => acoes.onJuros(conta)} onDesfazer={() => acoes.onDesfazer(conta)} onMudou={carregar} />)}</div>}
     {visao === "lista" && visiveis.length === 0 && <Card className="text-center py-12"><p className="font-display text-2xl uppercase text-ink">Nenhuma conta encontrada</p><p className="text-muted text-sm mt-2">Ajuste os filtros ou lance uma nova conta.</p></Card>}
     {contaPagamento && <ModalPagamento conta={contaPagamento} onFechar={() => setContaPagamento(null)} onAtualizado={atualizarConta} />}
     {contaEdicao && <ModalAlterarConta conta={contaEdicao} todas={contas} onFechar={() => setContaEdicao(null)} onAtualizado={atualizarConta} />}
+    {contaDesfazer && <ModalDesfazerPagamento conta={contaDesfazer} onFechar={() => setContaDesfazer(null)} onFeito={() => { setContaDesfazer(null); carregar(); }} />}
     {contaJuros && <ModalJuros conta={contaJuros} onFechar={() => setContaJuros(null)} onSalvo={() => { setContaJuros(null); carregar(); }} />}
     {contaExclusao && <ModalExcluirConta conta={contaExclusao} onFechar={() => setContaExclusao(null)} onExcluido={() => { setContas((atuais) => atuais.filter((c) => c.id !== contaExclusao.id)); setContaExclusao(null); carregar(); }} />}
   </div>;
@@ -166,10 +170,10 @@ export function ContasPagar() {
 function Resumo({ titulo, valor, alerta = false }: { titulo: string; valor: string; alerta?: boolean }) { return <Card className={alerta ? "border-danger/30" : ""}><p className="text-xs text-muted">{titulo}</p><p className={`font-display text-2xl mt-1 ${alerta ? "text-danger" : "text-ink"}`}>{valor}</p></Card>; }
 function Info({ label, valor }: { label: string; valor: string }) { return <div><p className="text-xs text-muted">{label}</p><p className="font-semibold text-ink mt-1">{valor}</p></div>; }
 
-function CartaoConta({ conta, onPagar, onAlterar, onExcluir, onJuros, onMudou }: { conta: ContaPagar; onPagar: () => void; onAlterar: () => void; onExcluir: () => void; onJuros: () => void; onMudou: () => void }) {
+function CartaoConta({ conta, onPagar, onAlterar, onExcluir, onJuros, onDesfazer, onMudou }: { conta: ContaPagar; onPagar: () => void; onAlterar: () => void; onExcluir: () => void; onJuros: () => void; onDesfazer: () => void; onMudou: () => void }) {
   const original = textoBoletoOriginal(conta); const juros = Number(conta.juros || 0);
   const paga = conta.status === "PAGO"; const cancelada = conta.status === "CANCELADO"; const saldo = conta.saldo ?? Number(conta.valor) - Number(conta.valorPago || 0);
-  return <Card className={cancelada ? "opacity-60" : ""}><div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-display text-xl uppercase text-ink">{conta.fornecedor}</p><StatusBadge status={conta.status} />{conta.funcionarioId && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">Salário de sábado</span>}{conta.recorrente && <SeloRecorrente />}<SeloAtraso conta={conta} /></div><p className="text-sm text-ink mt-1">{conta.descricao}</p>{conta.funcionarioId && <DetalheSalario conta={conta} />}<p className="text-xs text-muted mt-1">{conta.categoria}{conta.funcionario?.chavePix && ` · Pix: ${conta.funcionario.chavePix}`}</p>{conta.codigoBarras && <p className="mt-1 break-all font-mono text-[11px] text-muted" title="Código de barras do boleto">▮▯▮ {conta.codigoBarras}</p>}</div><div className="sm:text-right"><p className="text-xs text-muted">Valor da conta</p><p className="font-display text-2xl text-ink">{formatarMoeda(conta.valor)}</p></div></div><div className="mt-4 grid grid-cols-3 gap-3 border-t border-border pt-4 text-sm"><Info label="Lançamento" valor={formatarDataCalendario(conta.dataLancamento)} /><div><p className="text-xs text-muted">Vencimento</p><p className="font-semibold text-ink mt-1">{formatarDataCalendario(conta.vencimento)}</p>{original && <p className="text-[11px] text-muted">boleto: {original}</p>}</div><div><p className="text-xs text-muted">Pagamento</p><p className={`font-semibold mt-1 ${conta.diasAtraso ? "text-danger" : "text-ink"}`}>{conta.dataPagamento ? formatarData(conta.dataPagamento).slice(0, 10) : "—"}</p>{!!conta.diasAtraso && <p className="text-[11px] text-danger">{textoAtraso(conta.diasAtraso)}</p>}</div></div><div className="mt-3 grid grid-cols-3 gap-3 text-sm"><Info label="Pago" valor={formatarMoeda(conta.valorPago || 0)} /><Info label="Saldo" valor={formatarMoeda(saldo)} /><div><p className="text-xs text-muted">Juros / multa</p><p className={`font-semibold mt-1 ${juros > 0 ? "text-danger" : "text-ink"}`}>{formatarMoeda(juros)}</p>{Number(conta.valorPago || 0) > 0 && <button type="button" onClick={onJuros} className="text-[11px] font-semibold text-primary underline-offset-2 hover:underline">{juros > 0 ? "Alterar juros" : "Lançar juros"}</button>}</div></div>{(conta.dataPagamento || conta.formaPagamento || conta.observacoes) && <div className="mt-3 rounded-lg bg-background px-3 py-2 text-xs text-muted">{conta.dataPagamento && `Último pagamento registrado: ${formatarData(conta.dataPagamento).slice(0, 10)}`}{conta.formaPagamento && ` · ${conta.formaPagamento}`}{conta.observacoes && <span className="block mt-1">Obs.: {conta.observacoes}</span>}</div>}<div className="mt-3 flex flex-wrap items-center gap-1.5"><ListaAnexos anexos={conta.anexos ?? []} onExcluido={onMudou} /><BotaoAnexar contaPagarId={conta.id} tipo={conta.funcionarioId ? "RECIBO_ASSINADO" : "COMPROVANTE"} rotulo={conta.funcionarioId ? "Anexar recibo assinado" : "Anexar comprovante"} onEnviado={onMudou} /></div><div className="mt-4 flex flex-wrap gap-2">{!paga && !cancelada && <Button className="w-full sm:w-auto" onClick={onPagar}>{Number(conta.valorPago || 0) > 0 ? "Registrar pagamento restante" : "Registrar pagamento"}</Button>}<Button variante="secundaria" className="flex-1 sm:flex-none" onClick={onAlterar}><IconeLapis tamanho={16} />Alterar</Button><Button variante="secundaria" className="flex-1 !text-danger hover:!bg-danger/5 sm:flex-none" onClick={onExcluir}><IconeLixeira tamanho={16} />Excluir</Button></div></Card>;
+  return <Card className={cancelada ? "opacity-60" : ""}><div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-display text-xl uppercase text-ink">{conta.fornecedor}</p><StatusBadge status={conta.status} />{conta.funcionarioId && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">Salário de sábado</span>}{conta.recorrente && <SeloRecorrente />}<SeloAtraso conta={conta} /></div><p className="text-sm text-ink mt-1">{conta.descricao}</p>{conta.funcionarioId && <DetalheSalario conta={conta} />}<p className="text-xs text-muted mt-1">{conta.categoria}{conta.funcionario?.chavePix && ` · Pix: ${conta.funcionario.chavePix}`}</p>{conta.codigoBarras && <p className="mt-1 break-all font-mono text-[11px] text-muted" title="Código de barras do boleto">▮▯▮ {conta.codigoBarras}</p>}</div><div className="sm:text-right"><p className="text-xs text-muted">Valor da conta</p><p className="font-display text-2xl text-ink">{formatarMoeda(conta.valor)}</p></div></div><div className="mt-4 grid grid-cols-3 gap-3 border-t border-border pt-4 text-sm"><Info label="Lançamento" valor={formatarDataCalendario(conta.dataLancamento)} /><div><p className="text-xs text-muted">Vencimento</p><p className="font-semibold text-ink mt-1">{formatarDataCalendario(conta.vencimento)}</p>{original && <p className="text-[11px] text-muted">boleto: {original}</p>}</div><div><p className="text-xs text-muted">Pagamento</p><p className={`font-semibold mt-1 ${conta.diasAtraso ? "text-danger" : "text-ink"}`}>{conta.dataPagamento ? formatarData(conta.dataPagamento).slice(0, 10) : "—"}</p>{!!conta.diasAtraso && <p className="text-[11px] text-danger">{textoAtraso(conta.diasAtraso)}</p>}</div></div><div className="mt-3 grid grid-cols-3 gap-3 text-sm"><Info label="Pago" valor={formatarMoeda(conta.valorPago || 0)} /><Info label="Saldo" valor={formatarMoeda(saldo)} /><div><p className="text-xs text-muted">Juros / multa</p><p className={`font-semibold mt-1 ${juros > 0 ? "text-danger" : "text-ink"}`}>{formatarMoeda(juros)}</p>{Number(conta.valorPago || 0) > 0 && <button type="button" onClick={onJuros} className="text-[11px] font-semibold text-primary underline-offset-2 hover:underline">{juros > 0 ? "Alterar juros" : "Lançar juros"}</button>}</div></div>{(conta.dataPagamento || conta.formaPagamento || conta.observacoes) && <div className="mt-3 rounded-lg bg-background px-3 py-2 text-xs text-muted">{conta.dataPagamento && `Último pagamento registrado: ${formatarData(conta.dataPagamento).slice(0, 10)}`}{conta.formaPagamento && ` · ${conta.formaPagamento}`}{conta.observacoes && <span className="block mt-1">Obs.: {conta.observacoes}</span>}</div>}<div className="mt-3 flex flex-wrap items-center gap-1.5"><ListaAnexos anexos={conta.anexos ?? []} onExcluido={onMudou} /><BotaoAnexar contaPagarId={conta.id} tipo={conta.funcionarioId ? "RECIBO_ASSINADO" : "COMPROVANTE"} rotulo={conta.funcionarioId ? "Anexar recibo assinado" : "Anexar comprovante"} onEnviado={onMudou} /></div><div className="mt-4 flex flex-wrap gap-2">{!paga && !cancelada && <Button className="w-full sm:w-auto" onClick={onPagar}>{Number(conta.valorPago || 0) > 0 ? "Registrar pagamento restante" : "Registrar pagamento"}</Button>}{!conta.funcionarioId && Number(conta.valorPago || 0) > 0 && <Button variante="secundaria" className="flex-1 sm:flex-none" onClick={onDesfazer}>Desfazer pagamento</Button>}<Button variante="secundaria" className="flex-1 sm:flex-none" onClick={onAlterar}><IconeLapis tamanho={16} />Alterar</Button><Button variante="secundaria" className="flex-1 !text-danger hover:!bg-danger/5 sm:flex-none" onClick={onExcluir}><IconeLixeira tamanho={16} />Excluir</Button></div></Card>;
 }
 
 const ROTULO_DESCONTO: Record<string, string> = { ADIANTAMENTO: "Adiantamento", VALE: "Vale", CARNE: "Carne / produtos", OUTRO: "Outro desconto" };
@@ -251,12 +255,7 @@ function ModalPagamento({ conta, onFechar, onAtualizado }: { conta: ContaPagar; 
 }
 
 function ModalBase({ titulo, subtitulo, onFechar, children, largura = "max-w-lg" }: { titulo: string; subtitulo?: string; onFechar: () => void; children: React.ReactNode; largura?: string }) {
-  return <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 sm:items-center sm:px-4" onClick={onFechar}>
-    <Card className={`max-h-[92vh] w-full overflow-y-auto rounded-b-none sm:rounded-b-card ${largura}`} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
-      <div className="flex items-start justify-between gap-3"><div><p className="font-display text-2xl uppercase text-ink">{titulo}</p>{subtitulo && <p className="text-sm text-muted mt-1">{subtitulo}</p>}</div><button type="button" onClick={onFechar} aria-label="Fechar" className="h-10 w-10 shrink-0 text-2xl text-muted">×</button></div>
-      {children}
-    </Card>
-  </div>;
+  return <Janela titulo={titulo} subtitulo={subtitulo} onFechar={onFechar} largura={largura}>{children}</Janela>;
 }
 
 const SUFIXO_BOLETO = / \(boleto [12]\/2\)$/;
@@ -429,7 +428,7 @@ function moedaCurta(valor: number) {
 
 function saldoDe(conta: ContaPagar) { return Number(conta.saldo ?? Number(conta.valor) - Number(conta.valorPago || 0)); }
 
-function CalendarioContas({ contas, onPagar, onAlterar, onExcluir }: { contas: ContaPagar[]; onPagar: (c: ContaPagar) => void; onAlterar: (c: ContaPagar) => void; onExcluir: (c: ContaPagar) => void }) {
+function CalendarioContas({ contas, onPagar, onAlterar, onExcluir, onDesfazer }: { contas: ContaPagar[]; onPagar: (c: ContaPagar) => void; onAlterar: (c: ContaPagar) => void; onExcluir: (c: ContaPagar) => void; onDesfazer?: (c: ContaPagar) => void }) {
   const hoje = dataLocalISO();
   const [ano, setAno] = useState(Number(hoje.slice(0, 4)));
   const [mes, setMes] = useState(Number(hoje.slice(5, 7)) - 1);
@@ -543,6 +542,7 @@ function CalendarioContas({ contas, onPagar, onAlterar, onExcluir }: { contas: C
               </div>
               <div className="mt-2.5 flex gap-2">
                 {!paga && <Button className="h-10 flex-1 px-3" onClick={() => onPagar(conta)}>Pagar</Button>}
+                {onDesfazer && !conta.funcionarioId && Number(conta.valorPago || 0) > 0 && <Button variante="secundaria" className="h-10 flex-1 px-3" onClick={() => onDesfazer(conta)}>Desfazer pagamento</Button>}
                 <Button variante="secundaria" className="h-10 flex-1 px-3" onClick={() => onAlterar(conta)}><IconeLapis tamanho={15} />Alterar</Button>
                 <Button variante="secundaria" className="h-10 px-3 !text-danger" aria-label={`Excluir conta de ${conta.fornecedor}`} onClick={() => onExcluir(conta)}><IconeLixeira tamanho={16} /></Button>
               </div>
@@ -581,7 +581,7 @@ interface GrupoFornecedor {
   proximo: string | null;
 }
 
-export function ListaPorFornecedor({ contas, onPagar, onAlterar, onExcluir, onMudou, abrirPrimeiro = false }: { contas: ContaPagar[]; onPagar?: (c: ContaPagar) => void; onAlterar?: (c: ContaPagar) => void; onExcluir?: (c: ContaPagar) => void; onMudou?: () => void; onJuros?: (c: ContaPagar) => void; abrirPrimeiro?: boolean }) {
+export function ListaPorFornecedor({ contas, onPagar, onAlterar, onExcluir, onDesfazer, onMudou, abrirPrimeiro = false }: { contas: ContaPagar[]; onPagar?: (c: ContaPagar) => void; onAlterar?: (c: ContaPagar) => void; onExcluir?: (c: ContaPagar) => void; onDesfazer?: (c: ContaPagar) => void; onMudou?: () => void; onJuros?: (c: ContaPagar) => void; abrirPrimeiro?: boolean }) {
   const hoje = hojeISO();
   const [aberto, setAberto] = useState<string | null>(abrirPrimeiro && contas[0] ? chaveFornecedor(contas[0].fornecedor) : null);
   const [verTodasPagas, setVerTodasPagas] = useState<string | null>(null);
@@ -659,6 +659,7 @@ export function ListaPorFornecedor({ contas, onPagar, onAlterar, onExcluir, onMu
           </div>
           {(onPagar || onAlterar || onExcluir) && <div className="flex items-center gap-1">
             {tipo !== "paga" && onPagar && <Button className="!h-9 !px-3 text-xs" onClick={() => onPagar(c)}>Pagar</Button>}
+            {tipo === "paga" && onDesfazer && !c.funcionarioId && <button type="button" onClick={() => onDesfazer(c)} className="h-9 rounded-lg border border-border px-2.5 text-xs font-semibold text-ink hover:bg-background">Desfazer</button>}
             {onAlterar && <button type="button" onClick={() => onAlterar(c)} aria-label={`Alterar ${c.descricao}`} className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-ink hover:bg-background"><IconeLapis tamanho={15} /></button>}
             {onExcluir && <button type="button" onClick={() => onExcluir(c)} aria-label={`Excluir ${c.descricao}`} className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-danger hover:bg-danger/5"><IconeLixeira tamanho={15} /></button>}
           </div>}
@@ -843,5 +844,33 @@ function ModalJuros({ conta, onFechar, onSalvo }: { conta: ContaPagar; onFechar:
       {erro && <p role="alert" className="text-sm text-danger">{erro}</p>}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><Button type="button" variante="secundaria" onClick={onFechar}>Cancelar</Button><Button type="submit" disabled={enviando}>{enviando ? "Salvando..." : "Salvar juros"}</Button></div>
     </form>
+  </ModalBase>;
+}
+
+
+// ───────────── Desfazer pagamento (marcado como pago por engano) ─────────────
+
+function ModalDesfazerPagamento({ conta, onFechar, onFeito }: { conta: ContaPagar; onFechar: () => void; onFeito: () => void }) {
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  async function confirmar() {
+    setErro(""); setEnviando(true);
+    try { await api(`/contas-pagar/${conta.id}/desfazer-pagamento`, { method: "PATCH" }); onFeito(); }
+    catch (e) { setErro(e instanceof ErroApi ? e.message : "Erro ao desfazer o pagamento."); setEnviando(false); }
+  }
+  const juros = Number(conta.juros || 0);
+  return <ModalBase titulo="Desfazer pagamento" subtitulo={`${conta.fornecedor} · ${conta.descricao}`} onFechar={onFechar}>
+    <div className="mt-4 grid grid-cols-3 gap-3 rounded-lg bg-background p-3 text-sm">
+      <Info label="Valor pago" valor={formatarMoeda(conta.valorPago || 0)} />
+      <Info label="Pago em" valor={conta.dataPagamento ? formatarData(conta.dataPagamento).slice(0, 10) : "—"} />
+      <Info label="Vencimento" valor={formatarDataCalendario(conta.vencimento)} />
+    </div>
+    <p className="mt-4 text-sm text-ink">A conta volta a ficar <strong>em aberto</strong>: sai o valor pago, a data, a forma{juros > 0 ? ` e os juros (${formatarMoeda(juros)})` : ""}. Ela some das contas pagas do mês no Fechamento de Caixa. Comprovantes anexados continuam na conta.</p>
+    <p className="mt-2 text-xs text-muted">Use quando marcou como paga por engano. Para mudar a data ou o valor, use Alterar depois.</p>
+    {erro && <p role="alert" className="mt-3 text-sm text-danger">{erro}</p>}
+    <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <Button type="button" variante="secundaria" onClick={onFechar}>Cancelar</Button>
+      <Button type="button" variante="perigo" disabled={enviando} onClick={confirmar}>{enviando ? "Desfazendo..." : "Desfazer pagamento"}</Button>
+    </div>
   </ModalBase>;
 }
