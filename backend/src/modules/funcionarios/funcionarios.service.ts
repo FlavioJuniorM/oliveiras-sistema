@@ -117,7 +117,8 @@ export async function listarFuncionarios() {
     const emAberto = contas.filter((c) => c.status !== "PAGO");
     const atrasadas = emAberto.filter((c) => c.vencimento < hoje);
     const proximo = emAberto.find((c) => c.vencimento >= hoje) ?? null;
-    const ultimoPago = [...contas].reverse().find((c) => c.status === "PAGO") ?? null;
+    // Semana com salário todo descontado não conta como pagamento
+    const ultimoPago = [...contas].reverse().find((c) => c.status === "PAGO" && Number(c.valor) > 0) ?? null;
     return {
       ...f,
       salario: Number(f.salario),

@@ -12,6 +12,10 @@ export interface DescontoFolha {
   data: string;
   valor: number;
   descricao: string | null;
+  // Parte que sobrou da semana anterior (o salário daquela semana não deu)
+  vemDe?: { sabado: string; total: number } | null;
+  // O restante deste desconto vai para estes sábados
+  continuaEm?: { sabado: string; valor: number }[];
 }
 
 export interface FolhaFuncionario {
@@ -36,6 +40,7 @@ export interface FolhaFuncionario {
   valorPago: number;
   dataPagamento: string | null;
   formaPagamento: string | null;
+  todoDescontado?: boolean;
 }
 
 type RGB = [number, number, number];
@@ -232,8 +237,18 @@ export async function gerarPdfFolha(folhas: FolhaFuncionario[]) {
       linha("Nenhum desconto nesta semana", "", "", "", true);
     }
     f.descontos.forEach((d, i) => {
-      linha(`${d.rotulo}${d.descricao ? ` — ${d.descricao}` : ""}`, dataBR(d.data), "", `- ${moeda(d.valor)}`, i % 2 === 0);
+      const origem = d.vemDe ? `PENDENTE da semana anterior (sáb ${dataBR(d.vemDe.sabado.slice(0, 10)).slice(0, 5)}) — ` : "";
+      const resto = d.continuaEm?.length ? ` (resto ${moeda(d.continuaEm.reduce((t, c) => t + c.valor, 0))} no sáb ${dataBR(d.continuaEm[0].sabado.slice(0, 10)).slice(0, 5)})` : "";
+      linha(`${origem}${d.rotulo}${d.descricao ? ` — ${d.descricao}` : ""}${resto}`, dataBR(d.data), "", `- ${moeda(d.valor)}`, i % 2 === 0);
     });
+    const passaram = f.descontos.flatMap((d) => d.continuaEm ?? []);
+    if (passaram.length) {
+      y += 1;
+      cor(VERMELHO);
+      fonte(7.2, "bold");
+      texto(limpar(`Os descontos passaram do salário desta semana: ${moeda(passaram.reduce((t, c) => t + c.valor, 0))} ficam pendentes e serão descontados no sábado ${dataBR(passaram[0].sabado.slice(0, 10))}.`), M + 2, y + 3);
+      y += 5;
+    }
 
     // Totais
     y += 3;
@@ -276,8 +291,12 @@ export async function gerarPdfFolha(folhas: FolhaFuncionario[]) {
 
     // Declaração
     y += 1;
-    const declaracao =
-      `Declaro que recebi da CASA DE CARNES OLIVEIRAS a importância líquida de ${moeda(f.liquido)} (${porExtenso(f.liquido)}), ` +
+    const declaracao = f.todoDescontado
+      ? `Declaro que, na semana de ${dataBR(f.inicioSemana)} a ${dataBR(f.sabado)}, os adiantamentos, vales e mercadorias que retirei, listados acima, ` +
+        `somaram o valor total do meu salário, não havendo valor a receber nesta semana` +
+        (passaram.length ? `, e que o restante de ${moeda(passaram.reduce((t, c) => t + c.valor, 0))} será descontado no sábado ${dataBR(passaram[0].sabado.slice(0, 10))}.` : ".") +
+        ` Conferi os valores e estou de acordo.`
+      : `Declaro que recebi da CASA DE CARNES OLIVEIRAS a importância líquida de ${moeda(f.liquido)} (${porExtenso(f.liquido)}), ` +
       `referente ao meu salário da semana de ${dataBR(f.inicioSemana)} a ${dataBR(f.sabado)}` +
       (f.descontos.length
         ? `, já descontados os adiantamentos, vales e mercadorias que retirei, listados acima, os quais conferi e com os quais estou de acordo.`

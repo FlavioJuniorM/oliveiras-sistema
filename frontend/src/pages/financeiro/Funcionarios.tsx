@@ -388,6 +388,8 @@ interface Desconto {
   descricao: string | null;
   sabado: string | null;
   sabadoPago: boolean;
+  vemDe?: { sabado: string; total: number } | null; // pendente da semana anterior
+  continuaEm?: { sabado: string; valor: number }[]; // o restante vai para estes sábados
 }
 
 const TIPOS_DESCONTO: { id: Desconto["tipo"]; rotulo: string; exemplo: string }[] = [
@@ -541,14 +543,15 @@ function ModalDescontos({ funcionario, onFechar, onMudou }: { funcionario: Funci
     for (const d of descontos) mapa.set(d.grupoId, [...(mapa.get(d.grupoId) ?? []), d]);
     return Array.from(mapa.values());
   }, [descontos]);
-  const abertos = grupos.filter((g) => !g.some((p) => p.sabadoPago));
-  const pagos = grupos.filter((g) => g.some((p) => p.sabadoPago));
+  // Em aberto enquanto alguma parte ainda não foi descontada (ex.: passou do salário e foi para o sábado seguinte)
+  const abertos = grupos.filter((g) => g.some((p) => !p.sabadoPago));
+  const pagos = grupos.filter((g) => g.every((p) => p.sabadoPago));
   const pendentes = descontos.filter((d) => !d.sabadoPago).reduce((t, d) => t + d.valor, 0);
 
   const linha = (partes: Desconto[]) => {
     const d = partes[0];
     const total = partes.reduce((t, p) => t + p.valor, 0);
-    const pago = partes.some((p) => p.sabadoPago);
+    const pago = partes.every((p) => p.sabadoPago);
     return (
       <li key={d.grupoId} className="flex items-center gap-3 px-3 py-3">
         <span className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-bold uppercase ${CORES_TIPO[d.tipo]}`}>{d.rotulo}</span>
@@ -791,6 +794,7 @@ interface PagamentoHistorico {
   liquido: number;
   valorPago: number;
   status: string;
+  todoDescontado?: boolean; // os descontos levaram o salário todo: nada a pagar
   dataPagamento: string | null;
   formaPagamento: string | null;
   descontos: Desconto[];
@@ -857,7 +861,7 @@ function ModalHistorico({ funcionario, onFechar, onFolha }: { funcionario: Funci
     });
   const todos = dados?.pagamentos ?? [];
   const filtrar = (f: typeof filtro) => todos.filter((p) =>
-    f === "pagos" ? p.status === "PAGO" : f === "abertos" ? p.status !== "PAGO" : f === "semRecibo" ? p.status === "PAGO" && !temRecibo(p) : true
+    f === "pagos" ? p.status === "PAGO" : f === "abertos" ? p.status !== "PAGO" : f === "semRecibo" ? p.status === "PAGO" && !p.todoDescontado && !temRecibo(p) : true
   );
   const lista = filtrar(filtro);
   const aPagarTotal = todos.filter((p) => p.status !== "PAGO").reduce((t, p) => t + Math.max(p.liquido - p.valorPago, 0), 0);
@@ -940,7 +944,9 @@ function ModalHistorico({ funcionario, onFechar, onFolha }: { funcionario: Funci
             {mesAberto && (
               <ul className="mt-1 flex flex-col gap-2">
                 {m.semanas.map((p) => {
-                  const [rotuloStatus, corStatus, barra] = STATUS[p.status] ?? [p.status, "bg-background text-muted", "bg-border"];
+                  const [rotuloStatus, corStatus, barra] = p.todoDescontado ? ["Todo descontado", "bg-gold/25 text-ink", "bg-gold"] : STATUS[p.status] ?? [p.status, "bg-background text-muted", "bg-border"];
+                  const pendenteAnterior = p.descontos.filter((d) => d.vemDe).reduce((t, d) => t + d.valor, 0);
+                  const passouAdiante = p.descontos.flatMap((d) => d.continuaEm ?? []);
                   const expandido = aberto === p.contaId;
                   const [, mes, dia] = p.sabado.slice(0, 10).split("-");
                   const pct = p.salarioBruto > 0 ? Math.max(Math.min((p.liquido / p.salarioBruto) * 100, 100), 0) : 100;
@@ -955,7 +961,9 @@ function ModalHistorico({ funcionario, onFechar, onFolha }: { funcionario: Funci
                         <div className="min-w-0 flex-1">
                           <p className="flex flex-wrap items-center gap-1.5 text-xs">
                             <span className={`rounded-full px-2 py-0.5 font-semibold ${corStatus}`}>{rotuloStatus}</span>
-                            {p.status === "PAGO" && (temRecibo(p) ? <span className="rounded-full bg-success/10 px-2 py-0.5 font-semibold text-success">recibo assinado</span> : <span className="rounded-full bg-gold/15 px-2 py-0.5 font-semibold text-gold-texto">sem recibo</span>)}
+                            {pendenteAnterior > 0 && <span className="rounded-full bg-danger/10 px-2 py-0.5 font-semibold text-danger">pendente da semana anterior</span>}
+                            {passouAdiante.length > 0 && <span className="rounded-full bg-gold/25 px-2 py-0.5 font-semibold text-ink">{formatarMoeda(passouAdiante.reduce((t, c) => t + c.valor, 0))} para o sáb {formatarDataCalendario(passouAdiante[0].sabado).slice(0, 5)}</span>}
+                            {p.status === "PAGO" && !p.todoDescontado && (temRecibo(p) ? <span className="rounded-full bg-success/10 px-2 py-0.5 font-semibold text-success">recibo assinado</span> : <span className="rounded-full bg-gold/15 px-2 py-0.5 font-semibold text-gold-texto">sem recibo</span>)}
                           </p>
                           <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-danger/15" title="Salário que sobra depois dos descontos">
                             <div className={`h-full rounded-full ${barra}`} style={{ width: `${pct}%` }} />
@@ -963,8 +971,8 @@ function ModalHistorico({ funcionario, onFechar, onFolha }: { funcionario: Funci
                           <p className="mt-1 text-[11px] text-muted">{p.totalDescontos > 0 ? `${formatarMoeda(p.salarioBruto)} − ${formatarMoeda(p.totalDescontos)} de descontos` : `Salário cheio, sem descontos`}</p>
                         </div>
                         <div className="shrink-0 text-right">
-                          <p className="whitespace-nowrap font-display text-xl text-ink">{formatarMoeda(p.status === "PAGO" ? p.valorPago || p.liquido : p.liquido)}</p>
-                          <p className="text-[11px] text-muted">{p.status === "PAGO" ? "recebeu" : "vai receber"}</p>
+                          <p className="whitespace-nowrap font-display text-xl text-ink">{formatarMoeda(p.todoDescontado ? 0 : p.status === "PAGO" ? p.valorPago || p.liquido : p.liquido)}</p>
+                          <p className="text-[11px] text-muted">{p.todoDescontado ? "nada a receber" : p.status === "PAGO" ? "recebeu" : "vai receber"}</p>
                         </div>
                         <span className={`shrink-0 text-xl text-muted transition-transform ${expandido ? "rotate-90" : ""}`} aria-hidden>›</span>
                       </button>
@@ -977,7 +985,11 @@ function ModalHistorico({ funcionario, onFechar, onFolha }: { funcionario: Funci
                               <li className="flex justify-between gap-3"><span className="text-ink">Salário da semana</span><span className="whitespace-nowrap text-ink">{formatarMoeda(p.salarioBruto)}</span></li>
                               {p.descontos.map((d) => (
                                 <li key={d.id} className="flex justify-between gap-3">
-                                  <span className="min-w-0"><span className={`mr-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${CORES_TIPO[d.tipo]}`}>{d.rotulo}</span><span className="text-xs text-muted">{formatarDataCalendario(d.data).slice(0, 5)}{d.descricao ? ` · ${d.descricao}` : ""}</span></span>
+                                  <span className="min-w-0">
+                                    {d.vemDe && <span className="mb-0.5 block text-[10px] font-bold uppercase tracking-wide text-danger">Pendente da semana anterior (sáb {formatarDataCalendario(d.vemDe.sabado).slice(0, 5)})</span>}
+                                    <span className={`mr-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${CORES_TIPO[d.tipo]}`}>{d.rotulo}</span><span className="text-xs text-muted">{formatarDataCalendario(d.data).slice(0, 5)}{d.descricao ? ` · ${d.descricao}` : ""}{d.vemDe ? ` · total ${formatarMoeda(d.vemDe.total)}` : ""}</span>
+                                    {!!d.continuaEm?.length && <span className="mt-0.5 block text-[11px] text-gold-texto">Passou do salário: {formatarMoeda(d.continuaEm.reduce((t, c) => t + c.valor, 0))} vai para o sáb {formatarDataCalendario(d.continuaEm[0].sabado).slice(0, 5)}</span>}
+                                  </span>
                                   <span className="whitespace-nowrap text-danger">− {formatarMoeda(d.valor)}</span>
                                 </li>
                               ))}
@@ -986,7 +998,8 @@ function ModalHistorico({ funcionario, onFechar, onFolha }: { funcionario: Funci
                               <span className="font-semibold text-ink">Valor líquido</span>
                               <strong className="font-display text-2xl text-ink">{formatarMoeda(p.liquido)}</strong>
                             </div>
-                            {p.dataPagamento && <p className="mt-1 text-xs text-success">Pago em {formatarDataCalendario(p.dataPagamento.slice(0, 10))}{p.formaPagamento ? ` · ${p.formaPagamento}` : ""}</p>}
+                            {p.todoDescontado && <p className="mt-1 text-xs font-semibold text-ink">Os descontos levaram o salário todo: não há nada a pagar nesta semana.</p>}
+                            {p.dataPagamento && !p.todoDescontado && <p className="mt-1 text-xs text-success">Pago em {formatarDataCalendario(p.dataPagamento.slice(0, 10))}{p.formaPagamento ? ` · ${p.formaPagamento}` : ""}</p>}
                           </div>
                           <div className="mt-3 flex flex-wrap items-center gap-2">
                             <button type="button" onClick={() => baixarRecibo(p.sabado)} disabled={baixando === p.sabado} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-semibold text-ink hover:bg-background disabled:opacity-50">
@@ -995,7 +1008,9 @@ function ModalHistorico({ funcionario, onFechar, onFolha }: { funcionario: Funci
                             <BotaoAnexar contaPagarId={p.contaId} tipo="RECIBO_ASSINADO" rotulo="Anexar recibo assinado" onEnviado={carregar} />
                             <ListaAnexos anexos={p.anexos} onExcluido={carregar} />
                           </div>
-                          {p.editavel ? (
+                          {p.todoDescontado ? (
+                            <p className="mt-3 rounded-lg bg-gold/15 px-3 py-2 text-xs text-ink">Semana sem pagamento: o salário foi todo para os descontos. Se algum desconto foi lançado errado, exclua em “Descontos” que o salário volta.</p>
+                          ) : p.editavel ? (
                             <AcertoSemana pagamento={p} funcionario={funcionario} onMudou={carregar} />
                           ) : (
                             <p className="mt-3 text-xs text-muted">Semana fechada: só dá para alterar a semana atual e a passada. Ainda dá para anexar recibos.</p>

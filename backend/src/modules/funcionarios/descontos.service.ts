@@ -165,6 +165,39 @@ function formatarDesconto(d: { id: string; grupoId: string; tipo: TipoDesconto; 
   };
 }
 
+type DescontoFormatado = ReturnType<typeof formatarDesconto>;
+
+/**
+ * Quando o desconto passou do salário, ele foi dividido entre sábados seguidos.
+ * Marca cada parte: "pendente da semana anterior" (vem de um sábado antes) e "continua no sábado X".
+ */
+async function marcarPendencias<T extends DescontoFormatado & { sabado: Date | null }>(descontos: T[]) {
+  const grupos = [...new Set(descontos.map((d) => d.grupoId))];
+  if (grupos.length === 0) return descontos.map((d) => ({ ...d, vemDe: null, continuaEm: [] as { sabado: Date; valor: number }[] }));
+  const todas = await prisma.descontoFuncionario.findMany({
+    where: { grupoId: { in: grupos } },
+    select: { grupoId: true, valor: true, contaPagar: { select: { vencimento: true } } },
+  });
+  const porGrupo = new Map<string, { sabado: Date; valor: number }[]>();
+  for (const t of todas) {
+    if (!t.contaPagar) continue;
+    porGrupo.set(t.grupoId, [...(porGrupo.get(t.grupoId) ?? []), { sabado: t.contaPagar.vencimento, valor: Number(t.valor) }]);
+  }
+  return descontos.map((d) => {
+    const partes = (porGrupo.get(d.grupoId) ?? []).sort((a, b) => a.sabado.getTime() - b.sabado.getTime());
+    const meu = d.sabado?.getTime() ?? 0;
+    const antes = partes.filter((p) => p.sabado.getTime() < meu);
+    const depois = partes.filter((p) => p.sabado.getTime() > meu);
+    return {
+      ...d,
+      // Parte que sobrou de um sábado anterior (o salário daquela semana não deu)
+      vemDe: antes.length ? { sabado: antes[0].sabado, total: Math.round(partes.reduce((t, p) => t + p.valor, 0) * 100) / 100 } : null,
+      // O restante deste desconto vai ser descontado nesses sábados
+      continuaEm: depois,
+    };
+  });
+}
+
 /** Descontos do funcionário (mais recentes primeiro). */
 export async function listarDescontos(funcionarioId: string) {
   const descontos = await prisma.descontoFuncionario.findMany({
@@ -192,12 +225,12 @@ export async function folhaDoSabado(sabado: Date, funcionarioId?: string) {
     orderBy: { fornecedor: "asc" },
   });
   const inicioSemana = new Date(sabado.getTime() - 6 * DIA_MS);
-  return contas
+  const folhas = contas
     .filter((c) => c.funcionario)
     .map((c) => {
       const f = c.funcionario!;
       const bruto = Number(c.salarioBruto ?? c.valor);
-      const descontos = c.descontos.map((d) => ({ ...formatarDesconto(d), sabado: c.vencimento }));
+      const descontos = c.descontos.map((d) => ({ ...formatarDesconto(d), sabado: c.vencimento as Date | null }));
       const totalDescontos = descontos.reduce((t, d) => t + d.valor, 0);
       return {
         contaId: c.id,
@@ -221,8 +254,13 @@ export async function folhaDoSabado(sabado: Date, funcionarioId?: string) {
         valorPago: Number(c.valorPago),
         dataPagamento: c.dataPagamento,
         formaPagamento: c.formaPagamento,
+        // Descontos levaram o salário todo: não há nada a pagar (não é "pago")
+        todoDescontado: Number(c.valor) === 0 && Number(c.valorPago) === 0 && bruto > 0,
       };
     });
+  const pendencias = await marcarPendencias(folhas.flatMap((f) => f.descontos));
+  const porId = new Map(pendencias.map((d) => [d.id, d]));
+  return folhas.map((f) => ({ ...f, descontos: f.descontos.map((d) => porId.get(d.id) ?? { ...d, vemDe: null, continuaEm: [] }) }));
 }
 
 /** Histórico de pagamentos (todos os sábados) do funcionário, com descontos e recibos anexados. */
@@ -253,13 +291,17 @@ export async function historicoDoFuncionario(funcionarioId: string) {
       liquido: Number(c.valor),
       valorPago: Number(c.valorPago),
       status: pago ? "PAGO" : c.vencimento < hoje ? "VENCIDO" : c.status,
+      todoDescontado: Number(c.valor) === 0 && Number(c.valorPago) === 0 && Number(c.salarioBruto ?? 0) > 0,
       dataPagamento: c.dataPagamento,
       formaPagamento: c.formaPagamento,
-      descontos: c.descontos.map((d) => ({ ...formatarDesconto(d), sabado: c.vencimento })),
+      descontos: c.descontos.map((d) => ({ ...formatarDesconto(d), sabado: c.vencimento as Date | null })),
       anexos: c.anexos,
       editavel: c.vencimento >= limiteEdicao,
     };
   });
+  const pendencias = await marcarPendencias(pagamentos.flatMap((p) => p.descontos));
+  const porId = new Map(pendencias.map((d) => [d.id, d]));
+  for (const p of pagamentos) (p as { descontos: unknown[] }).descontos = p.descontos.map((d) => porId.get(d.id) ?? { ...d, vemDe: null, continuaEm: [] });
   const pagos = pagamentos.filter((p) => p.status === "PAGO");
   return {
     funcionario: { id: funcionario.id, nome: funcionario.nome, funcao: funcionario.funcao, salario: Number(funcionario.salario), registrado: funcionario.registrado },
@@ -267,7 +309,7 @@ export async function historicoDoFuncionario(funcionarioId: string) {
       totalRecebido: pagos.reduce((t, p) => t + p.valorPago, 0),
       totalDescontado: pagos.reduce((t, p) => t + p.totalDescontos, 0),
       semanasPagas: pagos.length,
-      semRecibo: pagos.filter((p) => !p.anexos.some((a) => a.tipo === "RECIBO_ASSINADO")).length,
+      semRecibo: pagos.filter((p) => !p.todoDescontado && !p.anexos.some((a) => a.tipo === "RECIBO_ASSINADO")).length,
     },
     pagamentos,
   };
