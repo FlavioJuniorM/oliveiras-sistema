@@ -52,6 +52,7 @@ const GRUPOS: { titulo: string; itens: ItemMenu[] }[] = [
     itens: [
       { rotulo: "Usuários", para: "/usuarios", icone: IconeUsuarios, somenteAdmin: true },
       { rotulo: "Configurações", para: "/configuracoes", icone: IconeConfig, somenteAdmin: true },
+      { rotulo: "Tela Sobre (clientes)", para: "/sobre", icone: IconePainel },
     ],
   },
 ];

@@ -30,6 +30,7 @@ const MAIS_ADMIN = [
   { rotulo: "Relatórios", para: "/relatorios" },
   { rotulo: "Usuários", para: "/usuarios" },
   { rotulo: "Configurações", para: "/configuracoes" },
+  { rotulo: "Tela Sobre (clientes)", para: "/sobre" },
 ];
 
 /** Menu fixo inferior para telas pequenas — o balcão precisa de acesso rápido no celular/tablet. */

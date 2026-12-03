@@ -1,3 +1,4 @@
+import { Sobre } from "./pages/publico/Sobre";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./contexts/AuthContext";
 import { RotaProtegida } from "./components/RotaProtegida";
@@ -25,6 +26,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/pedir" element={<CatalogoPublico />} />
+        <Route path="/sobre" element={<Sobre />} />
         <Route path="/pedir/checkout" element={<CheckoutPublico />} />
         <Route path="/acompanhar/:token" element={<AcompanhamentoPedido />} />
 
