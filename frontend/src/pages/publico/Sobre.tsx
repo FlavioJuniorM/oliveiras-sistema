@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { feriadosDoAno } from "../../lib/diasUteis";
 import { api } from "../../lib/api";
+import { CamadaNatal, natalAtivo } from "./Natal";
 
 /**
  * Tela "Sobre" para o monitor dos clientes: relógio, horários, WhatsApp, Instagram e site, com QR Codes.
@@ -155,6 +156,7 @@ export function Sobre() {
           {Array.from({ length: TELAS_CORTES + 1 }, (_, i) => <span key={i} className={`h-2 rounded-full transition-all ${i === tela ? "w-8 bg-white" : "w-2 bg-white/35"}`} />)}
         </div>
       )}
+      {natalAtivo(agora) && <CamadaNatal />}
       <style>{`@keyframes aparecer { from { opacity: 0 } to { opacity: 1 } }`}</style>
     </div>
   );
@@ -221,7 +223,7 @@ function TelaPrincipal({ agora }: { agora: Date }) {
           <QR texto={LOJA.site} rotulo="Nosso site" detalhe="Veja os cortes e monte seu pedido" />
         </div>
 
-        <p className="mt-auto text-center text-base text-white/50">Mais que carne, é tradição!</p>
+        <p className="mt-auto text-center text-base text-white/50">{natalAtivo(agora) ? "Feliz Natal e um próspero Ano Novo! · " : ""}Mais que carne, é tradição!</p>
       </div>
     </div>
   );
