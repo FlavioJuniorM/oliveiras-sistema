@@ -59,27 +59,45 @@ const CORTES = [
   { nome: "Patinho", produto: "PATINHO", foto: "/cortes/patinho.webp", dica: "Magro, para o dia a dia" },
 ];
 const POR_TELA = 4;
-const TELAS_CORTES = Math.ceil(CORTES.length / POR_TELA);
+
+// Slide de Natal (só no período do tema): preço puxado do sistema pelo nome do produto
+type Corte = { nome: string; produto: string | string[]; foto: string; dica: string };
+const CEIA: Corte[] = [
+  { nome: "Pernil", produto: "PERNIL", foto: "/cortes/pernil.webp", dica: "O clássico da ceia" },
+  { nome: "Lombo suíno", produto: ["LOMBO SUINO", "LOMBO"], foto: "/cortes/lombo-suino.webp", dica: "Assado e suculento" },
+  { nome: "Picanha", produto: "PICANHA", foto: "/cortes/picanha.webp", dica: "Para a família toda" },
+  { nome: "Frango inteiro", produto: ["FRANGO INTEIRO RESFRIADO", "FRANGO INTEIRO"], foto: "/cortes/frango-inteiro.webp", dica: "Para assar no forno" },
+  { nome: "Fraldinha", produto: "FRALDINHA", foto: "/cortes/fraldinha.webp", dica: "Assada, fica perfeita" },
+];
+
+/** Telas da vitrine: grupos de 4 cortes da casa + "Cortes para a ceia" no Natal */
+function telasDaVitrine(natal: boolean): { titulo: string; itens: Corte[] }[] {
+  const telas = Array.from({ length: Math.ceil(CORTES.length / POR_TELA) }, (_, t) => ({
+    titulo: "Cortes da casa",
+    itens: Array.from({ length: POR_TELA }, (_, i) => CORTES[(t * POR_TELA + i) % CORTES.length]) as Corte[],
+  }));
+  return natal ? [...telas, { titulo: "Cortes para a ceia", itens: CEIA }] : telas;
+}
 const TEMPO_PRINCIPAL = 20_000;
 const TEMPO_CORTES = 12_000;
 
 const moeda = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-function TelaCortes({ indice, precos }: { indice: number; precos: Map<string, { preco: number; unidade: string }> }) {
-  // Quatro cortes por tela; a última completa com os primeiros
-  const lista = Array.from({ length: POR_TELA }, (_, i) => CORTES[(indice * POR_TELA + i) % CORTES.length]);
+function TelaCortes({ titulo, lista, precos }: { titulo: string; lista: Corte[]; precos: Map<string, { preco: number; unidade: string }> }) {
+  const cinco = lista.length > 4;
+  const precoDe = (c: Corte) => (Array.isArray(c.produto) ? c.produto : [c.produto]).map((n) => precos.get(n)).find(Boolean);
   return (
     <div className="flex min-h-screen flex-col bg-[#0b0b0b] p-6 text-white lg:p-10">
       <div className="flex items-end justify-between gap-6">
         <div>
           <p className="text-sm font-semibold uppercase tracking-[0.35em] text-white/50 lg:text-base">Casa de Carnes Oliveiras</p>
-          <p className="font-display text-5xl uppercase leading-none lg:text-7xl">Cortes da casa</p>
+          <p className={`font-display text-5xl uppercase leading-none lg:text-7xl ${titulo.includes("ceia") ? "text-gold" : ""}`}>{titulo}</p>
         </div>
         <img src="/logo-oliveiras.png" alt="" className="h-20 w-20 rounded-full bg-white object-contain p-1 lg:h-28 lg:w-28" />
       </div>
-      <div className="mt-6 grid flex-1 grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4 lg:mt-10">
+      <div className={`mt-6 grid flex-1 grid-cols-1 gap-6 sm:grid-cols-2 lg:mt-10 ${cinco ? "xl:grid-cols-5 xl:gap-5" : "xl:grid-cols-4"}`}>
         {lista.map((c, i) => {
-          const p = precos.get(c.produto);
+          const p = precoDe(c);
           return (
             <div key={`${c.produto}-${i}`} className="flex flex-col overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-b from-[#1a1a1a] to-[#0d0d0d] shadow-2xl">
               {/* Foto sobre a bancada de madeira */}
@@ -92,9 +110,9 @@ function TelaCortes({ indice, precos }: { indice: number; precos: Map<string, { 
                 </div>
               </div>
               <div className="px-5 pb-6 pt-4">
-                <p className="whitespace-nowrap font-display text-4xl uppercase leading-none lg:text-[2.75rem]">{c.nome}</p>
+                <p className={`whitespace-nowrap font-display uppercase leading-none ${cinco ? "text-4xl" : "text-4xl lg:text-[2.75rem]"}`}>{c.nome}</p>
                 <p className="mt-1 text-base text-white/60 lg:text-lg">{c.dica}</p>
-                <p className="mt-3 font-display text-4xl text-gold lg:text-5xl">
+                <p className={`mt-3 font-display text-4xl text-gold ${cinco ? "" : "lg:text-5xl"}`}>
                   {p ? <>{moeda(p.preco)}<span className="ml-1 text-xl text-white/60 lg:text-2xl">/{p.unidade}</span></> : <span className="text-2xl text-white/60">Consulte no balcão</span>}
                 </p>
               </div>
@@ -113,6 +131,9 @@ export function Sobre() {
   const [tela, setTela] = useState(0); // 0 = principal; 1..N = cortes
   const [precos, setPrecos] = useState<Map<string, { preco: number; unidade: string }>>(new Map());
   const fixa = new URLSearchParams(window.location.search).get("fixa") === "1";
+  const natal = natalAtivo(agora);
+  const vitrine = telasDaVitrine(natal);
+  const TOTAL = vitrine.length + 1; // principal + vitrine
 
   useEffect(() => {
     const id = window.setInterval(() => setAgora(new Date()), 1000);
@@ -133,30 +154,30 @@ export function Sobre() {
   // Troca de tela
   useEffect(() => {
     if (fixa) return;
-    const id = window.setTimeout(() => setTela((t) => (t + 1) % (TELAS_CORTES + 1)), tela === 0 ? TEMPO_PRINCIPAL : TEMPO_CORTES);
+    const id = window.setTimeout(() => setTela((t) => (t + 1) % TOTAL), tela === 0 ? TEMPO_PRINCIPAL : TEMPO_CORTES);
     return () => window.clearTimeout(id);
-  }, [tela, fixa]);
+  }, [tela, fixa, TOTAL]);
   // Setas do teclado para passar na mão
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
-      if (e.key === "ArrowRight") setTela((t) => (t + 1) % (TELAS_CORTES + 1));
-      if (e.key === "ArrowLeft") setTela((t) => (t + TELAS_CORTES) % (TELAS_CORTES + 1));
+      if (e.key === "ArrowRight") setTela((t) => (t + 1) % TOTAL);
+      if (e.key === "ArrowLeft") setTela((t) => (t + TOTAL - 1) % TOTAL);
     };
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
-  }, []);
+  }, [TOTAL]);
 
   return (
     <div className="relative">
       <div key={tela} className="animate-[aparecer_0.8s_ease-out]">
-        {tela === 0 ? <TelaPrincipal agora={agora} /> : <TelaCortes indice={tela - 1} precos={precos} />}
+        {tela === 0 || !vitrine[tela - 1] ? <TelaPrincipal agora={agora} /> : <TelaCortes titulo={vitrine[tela - 1].titulo} lista={vitrine[tela - 1].itens} precos={precos} />}
       </div>
       {!fixa && (
         <div className="pointer-events-none fixed bottom-3 left-1/2 flex -translate-x-1/2 gap-2">
-          {Array.from({ length: TELAS_CORTES + 1 }, (_, i) => <span key={i} className={`h-2 rounded-full transition-all ${i === tela ? "w-8 bg-white" : "w-2 bg-white/35"}`} />)}
+          {Array.from({ length: TOTAL }, (_, i) => <span key={i} className={`h-2 rounded-full transition-all ${i === tela ? "w-8 bg-white" : "w-2 bg-white/35"}`} />)}
         </div>
       )}
-      {natalAtivo(agora) && <CamadaNatal />}
+      {natal && <CamadaNatal />}
       <style>{`@keyframes aparecer { from { opacity: 0 } to { opacity: 1 } }`}</style>
     </div>
   );
