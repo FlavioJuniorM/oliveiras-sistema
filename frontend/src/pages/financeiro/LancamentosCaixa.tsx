@@ -58,6 +58,9 @@ export function LancamentosCaixa() {
   const [lancamentos, setLancamentos] = useState<LancamentoCaixa[]>([]);
   const [entregues, setEntregues] = useState<PedidosDoDiaCaixa[]>([]);
   const [contasPagas, setContasPagas] = useState<{ total: number; quantidade: number; salarios: number; juros?: number }>({ total: 0, quantidade: 0, salarios: 0 });
+  const [sangriasGerais, setSangriasGerais] = useState<{ id: string; valor: number; descricao: string | null }[]>([]);
+  const [janelaSangria, setJanelaSangria] = useState(false);
+  const [imprimindo, setImprimindo] = useState(false);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
   const [formulario, setFormulario] = useState<{ lancamento?: LancamentoCaixa; data: string } | null>(null);
@@ -70,11 +73,13 @@ export function LancamentosCaixa() {
     setCarregando(true);
     setErro("");
     try {
-      const [manuais, pedidosEntregues, pagas] = await Promise.all([
+      const [manuais, pedidosEntregues, pagas, gerais] = await Promise.all([
         api<LancamentoCaixa[]>(`/caixa/lancamentos?mes=${chaveMes}`),
         api<PedidosDoDiaCaixa[]>(`/caixa/pedidos-entregues?mes=${chaveMes}`),
         api<{ total: number; quantidade: number; salarios: number; juros?: number }>(`/caixa/contas-pagas?mes=${chaveMes}`).catch(() => ({ total: 0, quantidade: 0, salarios: 0 })),
+        api<{ id: string; valor: number; descricao: string | null }[]>(`/caixa/sangrias-mes?mes=${chaveMes}`).catch(() => []),
       ]);
+      setSangriasGerais(gerais);
       setLancamentos(manuais);
       setEntregues(pedidosEntregues);
       setContasPagas(pagas);
@@ -101,6 +106,30 @@ export function LancamentosCaixa() {
     [lancamentos, entregues]
   );
   const quantidadePedidosMes = entregues.reduce((soma, d) => soma + d.quantidade, 0);
+  const sangriasDoDia = totaisMes.gastos;
+  const totalSangriasGerais = sangriasGerais.reduce((t, s) => t + s.valor, 0);
+  const sangriasMes = sangriasDoDia + totalSangriasGerais;
+
+  async function imprimirMes() {
+    setImprimindo(true);
+    try {
+      const dias = new Set([...lancamentos.map((l) => l.data), ...entregues.map((e) => e.data)]);
+      const { gerarPdfCaixaMes } = await import("./caixaMesPdf");
+      await gerarPdfCaixaMes({
+        titulo: `${MESES[mes]} ${ano}`,
+        dias: [...dias].sort().map((dia) => {
+          const l = porDia.get(dia);
+          return { data: dia, dinheiro: l?.dinheiro ?? 0, pix: l?.pix ?? 0, cartoes: l?.cartoes ?? 0, ceasa: l?.ceasa ?? 0, delivery: pedidosPorDia.get(dia)?.total ?? 0, sangrias: l?.gastos ?? 0 };
+        }),
+        sangriasGerais,
+        contasPagas: { total: contasPagas.total, quantidade: contasPagas.quantidade, salarios: contasPagas.salarios, juros: contasPagas.juros ?? 0 },
+      });
+    } catch {
+      setErro("Não foi possível gerar o PDF do mês.");
+    } finally {
+      setImprimindo(false);
+    }
+  }
 
   const primeiroDiaSemana = new Date(Date.UTC(ano, mes, 1)).getUTCDay();
   const diasNoMes = new Date(Date.UTC(ano, mes + 1, 0)).getUTCDate();
@@ -172,8 +201,9 @@ export function LancamentosCaixa() {
               <h3 className="min-w-[10.5rem] text-center font-display text-2xl uppercase text-ink" aria-live="polite">{MESES[mes]} {ano}</h3>
               <button type="button" onClick={() => mudarMes(1)} aria-label="Próximo mês" className="flex h-11 w-11 items-center justify-center rounded-lg border border-border hover:bg-background"><IconeSetaDir /></button>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               {carregando && <span className="text-xs text-muted">Carregando...</span>}
+              <Button variante="secundaria" onClick={imprimirMes} disabled={imprimindo || carregando}>{imprimindo ? "Gerando..." : "Imprimir mês (PDF)"}</Button>
               {!hoje.startsWith(chaveMes) && <Button variante="secundaria" onClick={irParaHoje}>Voltar para hoje</Button>}
             </div>
           </div>
@@ -192,7 +222,9 @@ export function LancamentosCaixa() {
             </div>
             <div className="rounded-lg bg-danger/[0.07] px-3 py-2.5">
               <p className="text-xs text-muted">Gastos / sangrias</p>
-              <p className="whitespace-nowrap font-display text-lg text-danger sm:text-xl">− {formatarMoeda(totaisMes.gastos)}</p>
+              <p className="whitespace-nowrap font-display text-lg text-danger sm:text-xl">− {formatarMoeda(sangriasMes)}</p>
+              <p className="text-[11px] text-muted">{totalSangriasGerais > 0 ? `dia a dia ${formatarMoeda(sangriasDoDia)} · geral ${formatarMoeda(totalSangriasGerais)}` : "lançadas dia a dia"}</p>
+              <button type="button" onClick={() => setJanelaSangria(true)} className="mt-1 text-xs font-semibold text-primary hover:underline">+ Sangria geral do mês</button>
             </div>
             <div className="rounded-lg bg-danger/[0.07] px-3 py-2.5">
               <p className="text-xs text-muted">Contas pagas no mês</p>
@@ -207,7 +239,7 @@ export function LancamentosCaixa() {
                 </div>
                 <div className="flex items-baseline justify-between gap-2 sm:block">
                   <p className="text-xs text-muted">− Sangrias</p>
-                  <p className="whitespace-nowrap font-display text-lg text-danger sm:text-xl">− {formatarMoeda(totaisMes.gastos)}</p>
+                  <p className="whitespace-nowrap font-display text-lg text-danger sm:text-xl">− {formatarMoeda(sangriasMes)}</p>
                 </div>
                 <div className="flex items-baseline justify-between gap-2 sm:block">
                   <p className="text-xs text-muted">− Contas pagas</p>
@@ -217,7 +249,7 @@ export function LancamentosCaixa() {
             </div>
             <div className="col-span-2 rounded-lg bg-ink px-3 py-3 text-white sm:col-span-4">
               <p className="text-xs text-white/70">Valor líquido do mês (entradas − sangrias − contas pagas)</p>
-              <p className={`whitespace-nowrap font-display text-2xl sm:text-3xl ${totaisMes.total - totaisMes.gastos - contasPagas.total < 0 ? "text-red-300" : ""}`}>{formatarMoeda(totaisMes.total - totaisMes.gastos - contasPagas.total)}</p>
+              <p className={`whitespace-nowrap font-display text-2xl sm:text-3xl ${totaisMes.total - sangriasMes - contasPagas.total < 0 ? "text-red-300" : ""}`}>{formatarMoeda(totaisMes.total - sangriasMes - contasPagas.total)}</p>
             </div>
           </div>
           <p className="mt-2 text-xs text-muted">
@@ -351,6 +383,7 @@ export function LancamentosCaixa() {
           }}
         />
       )}
+      {janelaSangria && <JanelaSangriaGeral mes={chaveMes} titulo={`${MESES[mes]} ${ano}`} lista={sangriasGerais} onFechar={() => setJanelaSangria(false)} onMudou={carregar} />}
     </section>
   );
 }
@@ -540,5 +573,62 @@ function ModalExcluirLancamento({ lancamento, onFechar, onExcluido }: { lancamen
         <Button type="button" variante="perigo" disabled={excluindo} onClick={excluir}><IconeLixeira tamanho={16} />{excluindo ? "Excluindo..." : "Sim, excluir"}</Button>
       </div>
     </Modal>
+  );
+}
+
+
+/** Sangria geral do mês: um valor só para o mês inteiro (soma das sangrias que não foram lançadas dia a dia). */
+function JanelaSangriaGeral({ mes, titulo, lista, onFechar, onMudou }: { mes: string; titulo: string; lista: { id: string; valor: number; descricao: string | null }[]; onFechar: () => void; onMudou: () => void }) {
+  const [valor, setValor] = useState("");
+  const [descricao, setDescricao] = useState("");
+  const [erro, setErro] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const numero = Number(valor.replace(/\./g, "").replace(",", ".")) || 0;
+  const total = lista.reduce((t, s) => t + s.valor, 0);
+
+  async function salvar(e: FormEvent) {
+    e.preventDefault();
+    if (numero <= 0) return setErro("Informe o valor da sangria.");
+    setErro(""); setSalvando(true);
+    try {
+      await api("/caixa/sangrias-mes", { method: "POST", body: { mes, valor: numero, descricao: descricao.trim() || null } });
+      setValor(""); setDescricao("");
+      onMudou();
+    } catch (er) {
+      setErro(er instanceof ErroApi ? er.message : "Não foi possível lançar a sangria.");
+    } finally {
+      setSalvando(false);
+    }
+  }
+  async function excluir(id: string, v: number) {
+    if (!window.confirm(`Excluir a sangria geral de ${formatarMoeda(v)}?`)) return;
+    try { await api(`/caixa/sangrias-mes/${id}`, { method: "DELETE" }); onMudou(); }
+    catch (er) { setErro(er instanceof ErroApi ? er.message : "Não foi possível excluir."); }
+  }
+
+  return (
+    <Janela titulo="Sangria geral do mês" subtitulo={titulo} onFechar={onFechar}>
+      <p className="mt-3 text-sm text-ink">Some as sangrias do mês que não foram lançadas dia a dia e lance o total aqui. Ele entra nas saídas do mês inteiro (não fica preso a um dia).</p>
+      <form onSubmit={salvar} className="mt-4 flex flex-col gap-3">
+        <Input label="Valor total da sangria (R$)" inputMode="decimal" placeholder="0,00" value={valor} onChange={(e) => setValor(e.target.value.replace(/[^\d,.]/g, ""))} autoFocus />
+        <Input label="Descrição (opcional)" placeholder="Ex.: sangrias de dezembro somadas" value={descricao} maxLength={300} onChange={(e) => setDescricao(e.target.value)} />
+        {erro && <p role="alert" className="text-sm text-danger">{erro}</p>}
+        <Button type="submit" disabled={salvando}>{salvando ? "Lançando..." : numero > 0 ? `Lançar sangria de ${formatarMoeda(numero)}` : "Lançar sangria"}</Button>
+      </form>
+      <div className="mt-5">
+        <div className="flex items-baseline justify-between"><p className="text-sm font-semibold text-ink">Já lançadas em {titulo}</p>{total > 0 && <p className="text-sm font-semibold text-danger">− {formatarMoeda(total)}</p>}</div>
+        {lista.length === 0 ? <p className="mt-1 text-sm text-muted">Nenhuma sangria geral neste mês.</p> : (
+          <ul className="mt-1 divide-y divide-border rounded-lg border border-border">
+            {lista.map((s) => (
+              <li key={s.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
+                <span className="min-w-0 flex-1 truncate text-ink">{s.descricao || "Sangria geral"}</span>
+                <strong className="whitespace-nowrap text-danger">− {formatarMoeda(s.valor)}</strong>
+                <button type="button" onClick={() => excluir(s.id, s.valor)} aria-label={`Excluir sangria de ${formatarMoeda(s.valor)}`} className="flex h-9 w-9 items-center justify-center rounded-lg text-danger hover:bg-danger/5"><IconeLixeira tamanho={16} /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Janela>
   );
 }

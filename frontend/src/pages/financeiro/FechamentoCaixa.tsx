@@ -6,6 +6,7 @@ import { Card, CardTitulo } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
 import { Button } from "../../components/ui/Button";
 import { LancamentosCaixa } from "./LancamentosCaixa";
+import { ResumoGeralCaixa } from "./ResumoGeralCaixa";
 
 interface Caixa {
   data: string;
@@ -116,6 +117,7 @@ export function FechamentoCaixa() {
           <ul className="mt-3 divide-y divide-border text-sm">{caixa.recebidosPorFora!.map((r) => <li key={r.id} className="flex justify-between gap-3 py-2"><span className="min-w-0 text-ink"><strong>{r.numero}</strong> · {r.cliente}<span className="block text-xs text-muted">{NOMES_FORMA[r.forma] || r.forma}{r.observacao ? ` · ${r.observacao}` : ""}</span></span><strong className="whitespace-nowrap text-ink">{formatarMoeda(r.valor)}</strong></li>)}</ul>
         </Card>}
       </>}
+      <ResumoGeralCaixa />
     </div>
   );
 }

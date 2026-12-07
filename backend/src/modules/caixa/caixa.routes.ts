@@ -241,3 +241,129 @@ caixaRouter.get("/contas-pagas", async (req, res) => {
     juros: Math.round(juros * 100) / 100,
   });
 });
+
+// ───────────── Sangria geral do mês ─────────────
+
+const mesValido = z.string().regex(/^\d{4}-\d{2}$/, "Informe o mês no formato AAAA-MM.");
+
+// GET /caixa/sangrias-mes?mes=2026-12
+caixaRouter.get("/sangrias-mes", async (req, res) => {
+  const validacao = mesValido.safeParse(String(req.query.mes ?? ""));
+  if (!validacao.success) return res.status(400).json({ erro: validacao.error.issues[0].message });
+  const lista = await prisma.sangriaMensal.findMany({ where: { mes: validacao.data }, orderBy: { criadoEm: "asc" } });
+  return res.json(lista.map((s) => ({ id: s.id, mes: s.mes, valor: Number(s.valor), descricao: s.descricao, criadoEm: s.criadoEm })));
+});
+
+// POST /caixa/sangrias-mes { mes, valor, descricao }
+caixaRouter.post("/sangrias-mes", async (req, res) => {
+  const validacao = z.object({
+    mes: mesValido,
+    valor: z.number().positive("Informe o valor da sangria.").max(10_000_000),
+    descricao: z.string().max(300).nullable().optional(),
+  }).safeParse(req.body);
+  if (!validacao.success) return res.status(400).json({ erro: validacao.error.issues[0].message });
+  const { mes, valor: v, descricao } = validacao.data;
+  const criada = await prisma.sangriaMensal.create({ data: { mes, valor: v, descricao: descricao?.trim() || null } });
+  await registrarLog({
+    usuarioId: req.usuario!.id,
+    acao: "LANCOU_CAIXA",
+    entidade: "sangria_mensal",
+    entidadeId: criada.id,
+    detalhes: `Lançou sangria geral de ${mes.slice(5)}/${mes.slice(0, 4)}: R$ ${v.toFixed(2)}${descricao ? ` — ${descricao.trim()}` : ""}`,
+  });
+  return res.status(201).json({ id: criada.id, mes, valor: v, descricao: criada.descricao, criadoEm: criada.criadoEm });
+});
+
+// DELETE /caixa/sangrias-mes/:id
+caixaRouter.delete("/sangrias-mes/:id", async (req, res) => {
+  const sangria = await prisma.sangriaMensal.findUnique({ where: { id: req.params.id } });
+  if (!sangria) return res.status(404).json({ erro: "Sangria não encontrada." });
+  await prisma.sangriaMensal.delete({ where: { id: sangria.id } });
+  await registrarLog({
+    usuarioId: req.usuario!.id,
+    acao: "EXCLUIU_CAIXA",
+    entidade: "sangria_mensal",
+    entidadeId: sangria.id,
+    detalhes: `Excluiu a sangria geral de ${sangria.mes.slice(5)}/${sangria.mes.slice(0, 4)}: R$ ${Number(sangria.valor).toFixed(2)}`,
+  });
+  return res.status(204).end();
+});
+
+// ───────────── Geral da empresa: tudo desde o início do sistema ─────────────
+
+/**
+ * GET /caixa/geral
+ * Soma de tudo desde o primeiro lançamento: entradas (caixa da loja + delivery entregue),
+ * saídas (sangrias do dia, sangrias gerais e contas pagas com juros) e o líquido, com o resumo mês a mês.
+ */
+caixaRouter.get("/geral", async (_req, res) => {
+  const [lancamentos, sangrias, entregas, contas] = await Promise.all([
+    prisma.lancamentoCaixa.findMany({ select: { data: true, dinheiro: true, pix: true, cartoes: true, ceasa: true, gastos: true } }),
+    prisma.sangriaMensal.findMany({ select: { mes: true, valor: true } }),
+    prisma.pedidoStatusHistorico.findMany({
+      where: { status: "ENTREGUE", pedido: { statusOperacao: "ENTREGUE", statusPagamento: { not: "CANCELADO" } } },
+      select: { pedidoId: true, criadoEm: true, pedido: { select: { total: true } } },
+      orderBy: { criadoEm: "asc" },
+    }),
+    prisma.contaPagar.findMany({
+      where: { dataPagamento: { not: null }, status: { in: ["PAGO", "PARCIAL"] }, valorPago: { gt: 0 } },
+      select: { dataPagamento: true, valorPago: true, juros: true, funcionarioId: true },
+    }),
+  ]);
+
+  type Mes = { mes: string; dinheiro: number; pix: number; cartoes: number; ceasa: number; delivery: number; sangrias: number; contasPagas: number };
+  const meses = new Map<string, Mes>();
+  const mesDe = (chave: string) => {
+    const m = meses.get(chave) ?? { mes: chave, dinheiro: 0, pix: 0, cartoes: 0, ceasa: 0, delivery: 0, sangrias: 0, contasPagas: 0 };
+    meses.set(chave, m);
+    return m;
+  };
+  let primeiroDia: string | null = null;
+  const marcar = (dia: string) => { if (!primeiroDia || dia < primeiroDia) primeiroDia = dia; };
+
+  for (const l of lancamentos) {
+    const dia = l.data.toISOString().slice(0, 10);
+    marcar(dia);
+    const m = mesDe(dia.slice(0, 7));
+    m.dinheiro += Number(l.dinheiro); m.pix += Number(l.pix); m.cartoes += Number(l.cartoes); m.ceasa += Number(l.ceasa); m.sangrias += Number(l.gastos);
+  }
+  for (const s of sangrias) mesDe(s.mes).sangrias += Number(s.valor);
+  // Comanda marcada como entregue mais de uma vez: vale a última
+  const ultima = new Map<string, (typeof entregas)[number]>();
+  for (const e of entregas) ultima.set(e.pedidoId, e);
+  for (const e of ultima.values()) {
+    const dia = dataNaLoja(e.criadoEm);
+    marcar(dia);
+    mesDe(dia.slice(0, 7)).delivery += Number(e.pedido.total);
+  }
+  let salarios = 0;
+  let juros = 0;
+  for (const c of contas) {
+    const dia = dataNaLoja(c.dataPagamento!);
+    const valorConta = Number(c.valorPago) + Number(c.juros);
+    mesDe(dia.slice(0, 7)).contasPagas += valorConta;
+    juros += Number(c.juros);
+    if (c.funcionarioId) salarios += Number(c.valorPago);
+  }
+
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const lista = [...meses.values()].sort((a, b) => a.mes.localeCompare(b.mes)).map((m) => {
+    const entradas = m.dinheiro + m.pix + m.cartoes + m.ceasa + m.delivery;
+    const saidas = m.sangrias + m.contasPagas;
+    return {
+      mes: m.mes, dinheiro: r2(m.dinheiro), pix: r2(m.pix), cartoes: r2(m.cartoes), ceasa: r2(m.ceasa), delivery: r2(m.delivery),
+      sangrias: r2(m.sangrias), contasPagas: r2(m.contasPagas), entradas: r2(entradas), saidas: r2(saidas), liquido: r2(entradas - saidas),
+    };
+  });
+  const soma = (k: keyof (typeof lista)[number]) => r2(lista.reduce((t, m) => t + (m[k] as number), 0));
+  return res.json({
+    desde: primeiroDia,
+    ate: dataNaLoja(new Date()),
+    totais: {
+      dinheiro: soma("dinheiro"), pix: soma("pix"), cartoes: soma("cartoes"), ceasa: soma("ceasa"), delivery: soma("delivery"),
+      entradas: soma("entradas"), sangrias: soma("sangrias"), contasPagas: soma("contasPagas"), salarios: r2(salarios), juros: r2(juros),
+      saidas: soma("saidas"), liquido: soma("liquido"),
+    },
+    meses: lista,
+  });
+});
