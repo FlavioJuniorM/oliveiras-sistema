@@ -555,7 +555,7 @@ export async function gerarPdfRelatorio(d: Relatorio) {
   grade([
     { rotulo: "Total gasto", valor: moeda(g.totalPago), tom: VERMELHO, variacao: r.variacao.saidas, menorEhMelhor: true },
     { rotulo: "Contas pagas", valor: moeda(g.contasPagas) },
-    { rotulo: "Sangrias do caixa", valor: moeda(g.sangrias), detalhe: `${g.sangriasDetalhe.length} dia(s)` },
+    { rotulo: "Sangrias do caixa", valor: moeda(g.sangrias), detalhe: `${g.sangriasDetalhe.length} lançamento(s)` },
     { rotulo: "Gasto médio por dia", valor: moeda(d.periodo.dias ? g.totalPago / d.periodo.dias : 0) },
     { rotulo: "Vencem no período", valor: moeda(ct.vencemNoPeriodo.total), detalhe: `${moeda(ct.vencemNoPeriodo.aberto)} em aberto` },
     { rotulo: "Contas vencidas (hoje)", valor: moeda(ct.vencidas.total), tom: ct.vencidas.quantidade ? VERMELHO : VERDE, detalhe: `${ct.vencidas.quantidade} conta(s)` },

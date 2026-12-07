@@ -44,7 +44,13 @@ async function numerosBase(inicio: string, fim: string) {
   const instantes = periodoNaLoja(inicio, fim);
   const calendario = { gte: new Date(`${inicio}T00:00:00Z`), lte: new Date(`${fim}T00:00:00Z`) };
 
-  const [lancamentos, entregas, contasPagas, comandas] = await Promise.all([
+  // Meses que o período toca (para a sangria geral do mês)
+  const mesesDoPeriodo: string[] = [];
+  for (let d = new Date(`${inicio.slice(0, 7)}-01T00:00:00Z`); d.toISOString().slice(0, 7) <= fim.slice(0, 7); d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) {
+    mesesDoPeriodo.push(d.toISOString().slice(0, 7));
+  }
+
+  const [lancamentos, entregas, contasPagas, comandas, sangriasMensais] = await Promise.all([
     prisma.lancamentoCaixa.findMany({ where: { data: calendario }, orderBy: { data: "asc" } }),
     prisma.pedidoStatusHistorico.findMany({
       where: {
@@ -63,7 +69,29 @@ async function numerosBase(inicio: string, fim: string) {
       where: { criadoEm: { gte: instantes.inicio, lte: instantes.fim }, statusPagamento: { not: "CANCELADO" } },
       select: { total: true },
     }),
+    prisma.sangriaMensal.findMany({ where: { mes: { in: mesesDoPeriodo } }, orderBy: { criadoEm: "asc" } }),
   ]);
+
+  // Sangria geral do mês: o valor é dividido igualmente entre os dias do mês.
+  // Mês inteiro no período → entra o valor todo; período parcial → entra a parte dos dias escolhidos.
+  const sangriaGeralPorDia = new Map<string, number>();
+  const sangriasGerais: { mes: string; valor: number; valorNoPeriodo: number; dias: number; diasNoMes: number; descricao: string | null; primeiroDia: string }[] = [];
+  for (const sg of sangriasMensais) {
+    const [a, m] = sg.mes.split("-").map(Number);
+    const diasNoMes = new Date(Date.UTC(a, m, 0)).getUTCDate();
+    const porDia = Number(sg.valor) / diasNoMes;
+    let dias = 0;
+    let primeiroDia = "";
+    for (let d = 1; d <= diasNoMes; d++) {
+      const dia = `${sg.mes}-${String(d).padStart(2, "0")}`;
+      if (dia < inicio || dia > fim) continue;
+      dias += 1;
+      if (!primeiroDia) primeiroDia = dia;
+      sangriaGeralPorDia.set(dia, (sangriaGeralPorDia.get(dia) ?? 0) + porDia);
+    }
+    if (dias > 0) sangriasGerais.push({ mes: sg.mes, valor: Number(sg.valor), valorNoPeriodo: r2(porDia * dias), dias, diasNoMes, descricao: sg.descricao, primeiroDia });
+  }
+  const totalSangriasGerais = Array.from(sangriaGeralPorDia.values()).reduce((t, v) => t + v, 0);
 
   // Comanda marcada como entregue mais de uma vez: vale a última
   const ultimaEntrega = new Map<string, (typeof entregas)[number]>();
@@ -71,7 +99,7 @@ async function numerosBase(inicio: string, fim: string) {
 
   const caixaLoja = lancamentos.reduce((s, l) => s + Number(l.dinheiro) + Number(l.pix) + Number(l.cartoes), 0);
   const ceasa = lancamentos.reduce((s, l) => s + Number(l.ceasa), 0);
-  const sangrias = lancamentos.reduce((s, l) => s + Number(l.gastos), 0);
+  const sangrias = lancamentos.reduce((s, l) => s + Number(l.gastos), 0) + totalSangriasGerais;
   const comandasEntregues = Array.from(ultimaEntrega.values()).reduce((s, e) => s + Number(e.pedido.total), 0);
   // Juros/multa por atraso também são saída
   const contasPagasTotal = contasPagas.reduce((s, c) => s + Number(c.valorPago) + Number(c.juros), 0);
@@ -82,6 +110,8 @@ async function numerosBase(inicio: string, fim: string) {
     lancamentos,
     ultimaEntrega,
     contasPagas,
+    sangriaGeralPorDia,
+    sangriasGerais,
     entradas: r2(entradas),
     saidas: r2(saidas),
     resultado: r2(entradas - saidas),
@@ -200,6 +230,10 @@ export async function relatorioCompleto(inicio: string, fim: string) {
     linha.caixaLoja += Number(l.dinheiro) + Number(l.pix) + Number(l.cartoes);
     linha.ceasa += Number(l.ceasa);
     linha.sangrias += Number(l.gastos);
+  }
+  for (const [dia, v] of atual.sangriaGeralPorDia) {
+    const linha = serie.get(dia);
+    if (linha) linha.sangrias += v;
   }
   for (const e of atual.ultimaEntrega.values()) {
     const linha = serie.get(dataNaLoja(e.criadoEm));
@@ -397,9 +431,19 @@ export async function relatorioCompleto(inicio: string, fim: string) {
     return d >= hojeTexto && d <= em7dias;
   });
 
-  const sangriasDetalhe = atual.lancamentos
-    .filter((l) => Number(l.gastos) > 0)
-    .map((l) => ({ data: diaCalendario(l.data), valor: r2(Number(l.gastos)), descricao: l.gastosDescricao || "" }));
+  const sangriasDetalhe = [
+    ...atual.lancamentos
+      .filter((l) => Number(l.gastos) > 0)
+      .map((l) => ({ data: diaCalendario(l.data), valor: r2(Number(l.gastos)), descricao: l.gastosDescricao || "" })),
+    ...atual.sangriasGerais.map((sg) => ({
+      data: sg.primeiroDia,
+      valor: sg.valorNoPeriodo,
+      descricao:
+        `Sangria geral de ${sg.mes.slice(5)}/${sg.mes.slice(0, 4)}` +
+        (sg.dias < sg.diasNoMes ? ` (${sg.dias} de ${sg.diasNoMes} dias do total de R$ ${sg.valor.toFixed(2).replace(".", ",")})` : "") +
+        (sg.descricao ? ` — ${sg.descricao}` : ""),
+    })),
+  ].sort((a, b) => a.data.localeCompare(b.data));
 
   // ───────────── Clientes e contas a receber ─────────────
   const porCliente = new Map<string, { nome: string; total: number; comandas: number }>();

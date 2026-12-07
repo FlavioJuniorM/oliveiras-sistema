@@ -634,7 +634,7 @@ function GastosEContas({ d }: { d: Relatorio }) {
       <Grade>
         <Kpi rotulo="Total gasto" valor={moeda(g.totalPago)} tom="ruim" variacao={d.resumo.variacao.saidas} menorEhMelhor />
         <Kpi rotulo="Contas pagas" valor={moeda(g.contasPagas)} />
-        <Kpi rotulo="Sangrias do caixa" valor={moeda(g.sangrias)} detalhe={`${g.sangriasDetalhe.length} dia(s)`} />
+        <Kpi rotulo="Sangrias do caixa" valor={moeda(g.sangrias)} detalhe={`${g.sangriasDetalhe.length} lançamento(s)`} />
         <Kpi rotulo="Vencem no período" valor={moeda(c.vencemNoPeriodo.total)} detalhe={`${c.vencemNoPeriodo.quantidade} conta(s) · ${moeda(c.vencemNoPeriodo.aberto)} em aberto`} />
         <Kpi rotulo="Contas vencidas (hoje)" valor={moeda(c.vencidas.total)} tom={c.vencidas.quantidade ? "ruim" : "bom"} detalhe={`${c.vencidas.quantidade} conta(s)`} />
         <Kpi rotulo="Vencem nos próximos 7 dias" valor={moeda(c.proximos7dias.total)} tom="alerta" detalhe={`${c.proximos7dias.quantidade} conta(s)`} />
@@ -658,7 +658,7 @@ function GastosEContas({ d }: { d: Relatorio }) {
         </Painel>
       </div>
       {g.sangriasDetalhe.length > 0 && (
-        <Painel titulo="Sangrias do caixa" subtitulo="Dinheiro tirado do caixa para gastos do dia">
+        <Painel titulo="Sangrias do caixa" subtitulo="Dinheiro tirado do caixa: dia a dia e sangria geral do mês">
           <Tabela
             colunas={[{ titulo: "Dia" }, { titulo: "Descrição" }, { titulo: "Valor", direita: true }]}
             linhas={g.sangriasDetalhe.map((s) => [`${diaMes(s.data)} (${diaDaSemana(s.data).slice(0, 3)})`, s.descricao || <span className="text-muted">—</span>, moeda(s.valor)])}
