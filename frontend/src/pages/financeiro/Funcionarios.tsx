@@ -10,6 +10,7 @@ import { IconeDownload, IconeLapis, IconeLixeira, IconeMais } from "../../compon
 import type { FolhaFuncionario } from "./folhaPdf";
 import { BotaoAnexar, CampoArquivo, ListaAnexos, enviarAnexo, type Anexo } from "../../components/anexos/Anexos";
 import { normalizar } from "../../components/fornecedores/fornecedores";
+import { ModalExtras } from "./ExtrasFuncionario";
 
 interface Funcionario {
   id: string;
@@ -62,6 +63,7 @@ export function Funcionarios() {
   const [descontosDe, setDescontosDe] = useState<Funcionario | null>(null);
   const [folha, setFolha] = useState<{ funcionario?: Funcionario } | null>(null);
   const [historicoDe, setHistoricoDe] = useState<Funcionario | null>(null);
+  const [extrasDe, setExtrasDe] = useState<Funcionario | null>(null);
 
   async function carregar() {
     setCarregando(true);
@@ -184,6 +186,7 @@ export function Funcionarios() {
                 <div className="mt-auto grid grid-cols-2 gap-2 pt-4">
                   <Button onClick={() => setHistoricoDe(f)}>Pagamentos</Button>
                   <Button variante="secundaria" onClick={() => setDescontosDe(f)}>Descontos</Button>
+                  <Button variante="secundaria" className="col-span-2" onClick={() => setExtrasDe(f)}><IconeMais tamanho={16} />Extras, 13º e férias</Button>
                   <Button variante="secundaria" className="col-span-2" onClick={() => setFolha({ funcionario: f })}><IconeDownload tamanho={16} />Folha / recibo para assinar</Button>
                 </div>
               )}
@@ -204,6 +207,7 @@ export function Funcionarios() {
         />
       )}
       {descontosDe && <ModalDescontos funcionario={descontosDe} onFechar={() => setDescontosDe(null)} onMudou={carregar} />}
+      {extrasDe && <ModalExtras funcionario={extrasDe} onFechar={() => setExtrasDe(null)} />}
       {historicoDe && <ModalHistorico funcionario={historicoDe} onFechar={() => setHistoricoDe(null)} onFolha={() => { setFolha({ funcionario: historicoDe }); setHistoricoDe(null); }} />}
       {folha && <ModalFolha funcionario={folha.funcionario} onFechar={() => setFolha(null)} />}
       {exclusao && (

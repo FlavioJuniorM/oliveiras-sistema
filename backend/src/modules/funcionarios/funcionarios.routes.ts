@@ -19,6 +19,7 @@ import {
   listarDescontos,
   marcarSemanaComoPaga,
 } from "./descontos.service";
+import { calcularDireitos, excluirExtra, lancarExtra, listarExtras, TIPOS_EXTRA, TipoExtra } from "./extras.service";
 
 export const funcionariosRouter = Router();
 funcionariosRouter.use(autenticar, somentePapel("ADMINISTRATIVO"));
@@ -192,4 +193,37 @@ funcionariosRouter.post("/pagamentos/:contaId/desfazer", async (req, res) => {
   } catch (erro) {
     return tratarErro(res, erro, "Erro interno ao desfazer o pagamento.");
   }
+});
+
+// ───────────── Pagamentos extras (caixinha, bônus, 13º, férias...) ─────────────
+
+const extraSchema = z.object({
+  tipo: z.enum(Object.keys(TIPOS_EXTRA) as [TipoExtra, ...TipoExtra[]]),
+  valor: z.number().positive("Informe o valor.").max(1_000_000),
+  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Informe a data."),
+  descricao: texto,
+  pago: z.boolean().default(true),
+  formaPagamento: z.string().max(40).nullable().optional(),
+});
+
+funcionariosRouter.get("/:id/extras", async (req, res) => {
+  try { return res.json(await listarExtras(req.params.id)); }
+  catch (erro) { return tratarErro(res, erro, "Erro ao listar os pagamentos extras."); }
+});
+
+funcionariosRouter.post("/:id/extras", async (req, res) => {
+  const validacao = extraSchema.safeParse(req.body);
+  if (!validacao.success) return res.status(400).json({ erro: validacao.error.issues[0].message });
+  try { return res.status(201).json(await lancarExtra(req.params.id, validacao.data, req.usuario!.id)); }
+  catch (erro) { return tratarErro(res, erro, "Erro ao lançar o pagamento extra."); }
+});
+
+funcionariosRouter.delete("/extras/:contaId", async (req, res) => {
+  try { await excluirExtra(req.params.contaId, req.usuario!.id); return res.status(204).end(); }
+  catch (erro) { return tratarErro(res, erro, "Erro ao excluir o pagamento extra."); }
+});
+
+funcionariosRouter.get("/:id/direitos", async (req, res) => {
+  try { return res.json(await calcularDireitos(req.params.id)); }
+  catch (erro) { return tratarErro(res, erro, "Erro ao calcular 13º e férias."); }
 });

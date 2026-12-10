@@ -319,10 +319,14 @@ model ContaPagar {
   vencimentoOriginal DateTime? @map("vencimento_original")
   // Juros / multa pagos por atraso (além do valor da conta)
   juros              Decimal   @default(0) @db.Decimal(12, 2)
+  // Pagamento extra de funcionário, fora do salário (caixinha, bônus, 13º, férias...)
+  funcionarioExtraId String?   @map("funcionario_extra_id")
+  tipoExtra          String?   @map("tipo_extra")
 
   @@unique([funcionarioId, vencimento])
   @@index([grupoBoleto])
   @@index([serieRecorrente])
+  @@index([funcionarioExtraId])
   @@map("contas_pagar")
 }
 
