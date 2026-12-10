@@ -228,13 +228,21 @@ caixaRouter.get("/contas-pagas", async (req, res) => {
   const { inicio, fim } = periodoNaLoja(`${mes}-01`, `${mes}-${String(ultimoDia).padStart(2, "0")}`);
   const contas = await prisma.contaPagar.findMany({
     where: { dataPagamento: { gte: inicio, lte: fim }, status: { in: ["PAGO", "PARCIAL"] }, valorPago: { gt: 0 } },
-    select: { valorPago: true, funcionarioId: true, juros: true },
+    select: { valorPago: true, funcionarioId: true, funcionarioExtraId: true, juros: true },
   });
   // Juros/multa de boleto pago atrasado também saíram do caixa
   const juros = contas.reduce((t, c) => t + Number(c.juros), 0);
   const total = contas.reduce((t, c) => t + Number(c.valorPago), 0) + juros;
-  const salarios = contas.filter((c) => c.funcionarioId).reduce((t, c) => t + Number(c.valorPago), 0);
+  const semanas = contas.filter((c) => c.funcionarioId);
+  const extras = contas.filter((c) => c.funcionarioExtraId);
+  const salariosSemanais = semanas.reduce((t, c) => t + Number(c.valorPago), 0);
+  const valorExtras = extras.reduce((t, c) => t + Number(c.valorPago), 0);
+  const salarios = salariosSemanais + valorExtras;
   return res.json({
+    salariosSemanais: Math.round(salariosSemanais * 100) / 100,
+    semanasPagas: semanas.length,
+    extras: Math.round(valorExtras * 100) / 100,
+    quantidadeExtras: extras.length,
     total: Math.round(total * 100) / 100,
     quantidade: contas.length,
     salarios: Math.round(salarios * 100) / 100,
@@ -307,7 +315,7 @@ caixaRouter.get("/geral", async (_req, res) => {
     }),
     prisma.contaPagar.findMany({
       where: { dataPagamento: { not: null }, status: { in: ["PAGO", "PARCIAL"] }, valorPago: { gt: 0 } },
-      select: { dataPagamento: true, valorPago: true, juros: true, funcionarioId: true },
+      select: { dataPagamento: true, valorPago: true, juros: true, funcionarioId: true, funcionarioExtraId: true },
     }),
   ]);
 
@@ -343,7 +351,7 @@ caixaRouter.get("/geral", async (_req, res) => {
     const valorConta = Number(c.valorPago) + Number(c.juros);
     mesDe(dia.slice(0, 7)).contasPagas += valorConta;
     juros += Number(c.juros);
-    if (c.funcionarioId) salarios += Number(c.valorPago);
+    if (c.funcionarioId || c.funcionarioExtraId) salarios += Number(c.valorPago);
   }
 
   const r2 = (n: number) => Math.round(n * 100) / 100;

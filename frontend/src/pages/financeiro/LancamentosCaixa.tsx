@@ -57,7 +57,7 @@ export function LancamentosCaixa() {
   const [diaSelecionado, setDiaSelecionado] = useState(hoje);
   const [lancamentos, setLancamentos] = useState<LancamentoCaixa[]>([]);
   const [entregues, setEntregues] = useState<PedidosDoDiaCaixa[]>([]);
-  const [contasPagas, setContasPagas] = useState<{ total: number; quantidade: number; salarios: number; juros?: number }>({ total: 0, quantidade: 0, salarios: 0 });
+  const [contasPagas, setContasPagas] = useState<{ total: number; quantidade: number; salarios: number; juros?: number; salariosSemanais?: number; semanasPagas?: number; extras?: number; quantidadeExtras?: number }>({ total: 0, quantidade: 0, salarios: 0 });
   const [sangriasGerais, setSangriasGerais] = useState<{ id: string; valor: number; descricao: string | null }[]>([]);
   const [janelaSangria, setJanelaSangria] = useState(false);
   const [imprimindo, setImprimindo] = useState(false);
@@ -76,7 +76,7 @@ export function LancamentosCaixa() {
       const [manuais, pedidosEntregues, pagas, gerais] = await Promise.all([
         api<LancamentoCaixa[]>(`/caixa/lancamentos?mes=${chaveMes}`),
         api<PedidosDoDiaCaixa[]>(`/caixa/pedidos-entregues?mes=${chaveMes}`),
-        api<{ total: number; quantidade: number; salarios: number; juros?: number }>(`/caixa/contas-pagas?mes=${chaveMes}`).catch(() => ({ total: 0, quantidade: 0, salarios: 0 })),
+        api<{ total: number; quantidade: number; salarios: number; juros?: number; salariosSemanais?: number; semanasPagas?: number; extras?: number; quantidadeExtras?: number }>(`/caixa/contas-pagas?mes=${chaveMes}`).catch(() => ({ total: 0, quantidade: 0, salarios: 0 })),
         api<{ id: string; valor: number; descricao: string | null }[]>(`/caixa/sangrias-mes?mes=${chaveMes}`).catch(() => []),
       ]);
       setSangriasGerais(gerais);
@@ -229,7 +229,17 @@ export function LancamentosCaixa() {
             <div className="rounded-lg bg-danger/[0.07] px-3 py-2.5">
               <p className="text-xs text-muted">Contas pagas no mês</p>
               <p className="whitespace-nowrap font-display text-lg text-danger sm:text-xl">− {formatarMoeda(contasPagas.total)}</p>
-              <p className="text-[11px] text-muted">{contasPagas.quantidade} conta(s){contasPagas.salarios > 0 ? ` · ${formatarMoeda(contasPagas.salarios)} de salários` : ""}{contasPagas.juros ? ` · ${formatarMoeda(contasPagas.juros)} de juros` : ""}</p>
+              <p className="text-[11px] text-muted">{contasPagas.quantidade} conta(s){contasPagas.salarios > 0 ? ` · inclui salários` : ""}{contasPagas.juros ? ` · ${formatarMoeda(contasPagas.juros)} de juros` : ""}</p>
+            </div>
+            <div className="rounded-lg bg-gold/[0.12] px-3 py-2.5">
+              <p className="text-xs text-muted">Salários do mês</p>
+              <p className="whitespace-nowrap font-display text-lg text-ink sm:text-xl">{formatarMoeda(contasPagas.salarios)}</p>
+              <p className="text-[11px] text-muted">
+                {contasPagas.salarios > 0
+                  ? `${contasPagas.semanasPagas ?? 0} pagamento(s) de sábado${contasPagas.extras ? ` · ${formatarMoeda(contasPagas.extras)} de extras` : ""}`
+                  : "nenhum pago ainda"}
+              </p>
+              <p className="text-[11px] text-muted">só os já pagos · já dentro das contas pagas</p>
             </div>
             <div className="col-span-2 rounded-lg border border-border bg-white px-3 py-3 sm:col-span-4">
               <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
