@@ -2,7 +2,8 @@
 import { prisma } from "../src/config/database";
 const d = (x: Date | null | undefined) => (x ? x.toISOString().slice(0, 10) : "-");
 async function main() {
-  const fs = await prisma.funcionario.findMany({ where: { nome: { contains: "flavio", mode: "insensitive" } }, select: { id: true, nome: true, salario: true } });
+  console.log("[CONF-FLAVIO] inicio");
+  const fs = await prisma.funcionario.findMany({ where: { OR: [{ nome: { contains: "martins de oliveira", mode: "insensitive" } }, { nome: { contains: "flávio", mode: "insensitive" } }, { nome: { contains: "flavio", mode: "insensitive" } }] }, select: { id: true, nome: true, salario: true } });
   for (const f of fs) {
     console.log(`[CONF-FLAVIO] func ${f.id.slice(0, 8)} "${f.nome}" salario=${f.salario}`);
     const contas = await prisma.contaPagar.findMany({ where: { funcionarioId: f.id, vencimento: { gte: new Date("2026-11-20T00:00:00Z") } }, orderBy: { vencimento: "asc" }, include: { descontos: true } });
