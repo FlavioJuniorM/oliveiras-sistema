@@ -33,6 +33,7 @@ interface Extra {
 interface Direitos {
   admissao: string;
   admissaoInformada: boolean;
+  feriasEmDiaAte: string | null;
   salarioSemanal: number;
   salarioMensal: number;
   decimoTerceiro: { ano: number; meses: number; valor: number; jaLancado: number; falta: number; primeiraParcela: number };
@@ -55,6 +56,21 @@ export function ModalExtras({ funcionario, onFechar }: { funcionario: { id: stri
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   const [excluindo, setExcluindo] = useState<string | null>(null);
+  const [marcandoFerias, setMarcandoFerias] = useState(false);
+
+  async function marcarFeriasTiradas() {
+    setMarcandoFerias(true);
+    setErro("");
+    try {
+      await api(`/funcionarios/${funcionario.id}/ferias-em-dia`, { method: "POST", body: { ate: dataLocalISO() } });
+      setAviso("Férias marcadas como tiradas até hoje.");
+      await carregar();
+    } catch (err) {
+      setErro(err instanceof ErroApi ? err.message : "Não foi possível marcar as férias.");
+    } finally {
+      setMarcandoFerias(false);
+    }
+  }
 
   async function carregar() {
     try {
@@ -87,7 +103,7 @@ export function ModalExtras({ funcionario, onFechar }: { funcionario: { id: stri
     try {
       await api(`/funcionarios/${funcionario.id}/extras`, {
         method: "POST",
-        body: JSON.stringify({ tipo, valor: v, data, descricao, pago, formaPagamento: pago ? forma : null }),
+        body: { tipo, valor: v, data, descricao: descricao.trim() || null, pago, formaPagamento: pago ? forma : null },
       });
       setAviso(`${TIPOS.find((t) => t.id === tipo)?.rotulo} de ${formatarMoeda(v)} lançado${pago ? " como pago" : " em Contas a Pagar"}.`);
       setValor("");
@@ -148,11 +164,13 @@ export function ModalExtras({ funcionario, onFechar }: { funcionario: { id: stri
                   <p className="text-sm text-muted">{fer.meses}/12 avos desde {formatarDataCalendario(fer.periodoDe)}</p>
                   <p className="mt-1 text-sm text-ink">{formatarMoeda(fer.proporcional)} + 1/3 de {formatarMoeda(fer.umTerco)}</p>
                   <p className="text-sm text-muted">Férias cheias (12 meses): {formatarMoeda(fer.cheia)}</p>
+                  {direitos.feriasEmDiaAte && fer.vencidas.length === 0 && <p className="mt-1 rounded-lg bg-success/10 px-2 py-1 text-sm text-success">Férias tiradas em dia (até {formatarDataCalendario(direitos.feriasEmDiaAte)})</p>}
                   {fer.vencidas.length > 0 && (
                     <p className="mt-1 rounded-lg bg-gold/15 px-2 py-1 text-sm text-gold-texto">
                       {fer.vencidas.length} período(s) de férias sem lançamento: {fer.vencidas.map((v) => `${formatarDataCalendario(v.de).slice(0, 5)}/${v.de.slice(2, 4)} a ${formatarDataCalendario(v.ate).slice(0, 5)}/${v.ate.slice(2, 4)}`).join(", ")}
                     </p>
                   )}
+                  {fer.vencidas.length > 0 && <button type="button" onClick={marcarFeriasTiradas} disabled={marcandoFerias} className="mt-2 text-sm font-semibold text-primary hover:underline">{marcandoFerias ? "Salvando..." : "Já tirou essas férias (marcar como em dia)"}</button>}
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     <Button variante="secundaria" onClick={() => preencher("FERIAS", fer.cheia, "Férias (30 dias) + 1/3")}>Férias cheias</Button>
                     <Button variante="secundaria" onClick={() => preencher("FERIAS", fer.total, `Férias proporcionais (${fer.meses}/12) + 1/3`)}>Proporcional</Button>

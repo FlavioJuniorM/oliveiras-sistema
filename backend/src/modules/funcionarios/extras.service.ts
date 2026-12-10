@@ -152,7 +152,8 @@ export async function calcularDireitos(funcionarioId: string) {
     const de = new Date(Date.UTC(admissao.getUTCFullYear() + k, admissao.getUTCMonth(), admissao.getUTCDate()));
     const ate = new Date(Date.UTC(admissao.getUTCFullYear() + k + 1, admissao.getUTCMonth(), admissao.getUTCDate() - 1));
     const limite = new Date(Date.UTC(admissao.getUTCFullYear() + k + 2, admissao.getUTCMonth(), admissao.getUTCDate()));
-    const tirou = extras.some((e) => e.tipoExtra === "FERIAS" && e.vencimento > ate && e.vencimento < limite);
+    const emDia = !!f.feriasEmDiaAte && ate < f.feriasEmDiaAte;
+    const tirou = emDia || extras.some((e) => e.tipoExtra === "FERIAS" && e.vencimento > ate && e.vencimento < limite);
     if (!tirou) vencidas.push({ de: dataNaLoja(new Date(de.getTime() + 12 * 3600_000)), ate: dataNaLoja(new Date(ate.getTime() + 12 * 3600_000)), valor: r2(mensal + mensal / 3) });
   }
 
@@ -160,6 +161,7 @@ export async function calcularDireitos(funcionarioId: string) {
     funcionario: { id: f.id, nome: f.nome, registrado: f.registrado },
     admissao: admissao.toISOString().slice(0, 10),
     admissaoInformada: !!f.dataAdmissao,
+    feriasEmDiaAte: f.feriasEmDiaAte ? f.feriasEmDiaAte.toISOString().slice(0, 10) : null,
     salarioSemanal: semanal,
     salarioMensal: mensal,
     decimoTerceiro: { ano, meses: meses13, valor: valor13, jaLancado: pago13, falta: r2(Math.max(valor13 - pago13, 0)), primeiraParcela: r2(valor13 / 2) },
@@ -173,4 +175,13 @@ export async function calcularDireitos(funcionarioId: string) {
       vencidas,
     },
   };
+}
+
+/** Marca que o funcionário já tirou as férias até a data (os períodos que terminaram antes saem dos pendentes). */
+export async function marcarFeriasEmDia(funcionarioId: string, ate: string, usuarioId: string) {
+  const f = await prisma.funcionario.findUnique({ where: { id: funcionarioId } });
+  if (!f) throw new ErroFuncionario("Funcionário não encontrado.");
+  const dia = new Date(`${ate}T00:00:00Z`);
+  await prisma.funcionario.update({ where: { id: funcionarioId }, data: { feriasEmDiaAte: dia } });
+  await registrarLog({ usuarioId, acao: "ALTEROU_FUNCIONARIO", entidade: "funcionario", entidadeId: funcionarioId, detalhes: `Marcou as férias de ${f.nome} como tiradas até ${formatarDataCalendario(dia)}` });
 }

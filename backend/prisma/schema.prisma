@@ -348,6 +348,7 @@ model Funcionario {
   status           StatusRegistro @default(ATIVO)
   inicioPagamentos DateTime       @map("inicio_pagamentos") @db.Date // primeiro sábado a pagar
   geradoAte        DateTime?      @map("gerado_ate") @db.Date // último sábado já lançado em contas a pagar
+  feriasEmDiaAte   DateTime?      @map("ferias_em_dia_ate") @db.Date // férias já tiradas até esta data (períodos que terminaram antes não aparecem como pendentes)
   criadoEm         DateTime       @default(now()) @map("criado_em")
   contas           ContaPagar[]
   descontos        DescontoFuncionario[]

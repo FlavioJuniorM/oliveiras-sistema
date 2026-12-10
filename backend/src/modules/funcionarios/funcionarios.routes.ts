@@ -19,7 +19,7 @@ import {
   listarDescontos,
   marcarSemanaComoPaga,
 } from "./descontos.service";
-import { calcularDireitos, excluirExtra, lancarExtra, listarExtras, TIPOS_EXTRA, TipoExtra } from "./extras.service";
+import { calcularDireitos, excluirExtra, lancarExtra, listarExtras, marcarFeriasEmDia, TIPOS_EXTRA, TipoExtra } from "./extras.service";
 
 export const funcionariosRouter = Router();
 funcionariosRouter.use(autenticar, somentePapel("ADMINISTRATIVO"));
@@ -226,4 +226,11 @@ funcionariosRouter.delete("/extras/:contaId", async (req, res) => {
 funcionariosRouter.get("/:id/direitos", async (req, res) => {
   try { return res.json(await calcularDireitos(req.params.id)); }
   catch (erro) { return tratarErro(res, erro, "Erro ao calcular 13º e férias."); }
+});
+
+funcionariosRouter.post("/:id/ferias-em-dia", async (req, res) => {
+  const ate = String(req.body?.ate ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ate)) return res.status(400).json({ erro: "Informe a data." });
+  try { await marcarFeriasEmDia(req.params.id, ate, req.usuario!.id); return res.status(204).end(); }
+  catch (erro) { return tratarErro(res, erro, "Erro ao marcar as férias."); }
 });

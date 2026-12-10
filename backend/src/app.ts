@@ -71,3 +71,12 @@ app.use("/avisos", avisosRouter);
 
 // MVP completo (seção 21). Próximas melhorias possíveis: estoque, integração fiscal
 // (NF-e/NFC-e), integração com Pix, WhatsApp e outras automações.
+
+// Erros que escapam das rotas (ex.: corpo da requisição inválido) voltam como mensagem,
+// em vez de uma página HTML que a tela não consegue ler.
+app.use((erro: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const status = typeof erro === "object" && erro && "status" in erro && typeof (erro as { status: unknown }).status === "number" ? (erro as { status: number }).status : 500;
+  console.error(erro);
+  if (res.headersSent) return;
+  res.status(status).json({ erro: status === 400 ? "Os dados enviados estão em formato inválido." : "Erro inesperado no servidor. Tente de novo." });
+});
