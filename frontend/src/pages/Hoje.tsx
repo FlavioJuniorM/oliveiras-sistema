@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ErroApi } from "../lib/api";
-import { formatarDataCalendario, formatarMoeda } from "../lib/formatadores";
+import { dataLocalISO, formatarDataCalendario, formatarMoeda } from "../lib/formatadores";
 import { linkCobranca } from "../lib/whatsapp";
 
 interface Boleto { id: string; fornecedor: string; descricao: string; categoria: string; valor: number; vencimento: string; vencimentoOriginal: string | null }
 interface DadosHoje {
   data: string;
   entradas: { vendas: number; comandas: number; recebido: number; recebidoPorFora: number; porForma: { forma: string; valor: number }[] };
-  comandasAbertas: { id: string; numero: string; total: number; status: string; pagamento: string; criadoEm: string; entrega: string; cliente: string }[];
+  comandasAbertas: { id: string; numero: string; total: number; status: string; pagamento: string; criadoEm: string; entrega: string; cliente: string; dataAgendada?: string | null; atrasada?: boolean }[];
   boletos: { vencidos: Boleto[]; hoje: Boleto[]; proximoDiaUtil: Boleto[]; dataProximoDiaUtil: string; totais: { vencidos: number; hoje: number; proximoDiaUtil: number } };
   salarios: { sabado: string; aPagar: number; itens: { id: string; funcionarioId: string | null; nome: string; valor: number; bruto: number; pago: boolean; todoDescontado: boolean }[] };
   receber: { total: number; vencidas: { pedidoId: string; numero: string; cliente: string; telefone: string | null; saldo: number; vencimento: string; diasAtraso: number }[] };
@@ -46,6 +46,7 @@ export function PainelHoje() {
   const boletosUrgentes = boletos.totais.vencidos + boletos.totais.hoje;
   const qtdUrgentes = boletos.vencidos.length + boletos.hoje.length;
   const salariosAbertos = salarios.itens.filter((s) => !s.pago && !s.todoDescontado);
+  const comandasAtrasadas = comandasAbertas.filter((c) => c.atrasada).length;
 
   return (
     <div className="flex flex-col gap-5">
@@ -71,7 +72,7 @@ export function PainelHoje() {
         <Link to="/pedidos" className="rounded-card border border-border bg-surface p-4 transition hover:shadow-card">
           <p className="text-xs font-semibold text-muted">Vendas hoje</p>
           <p className="font-display text-2xl text-ink sm:text-3xl">{formatarMoeda(entradas.vendas)}</p>
-          <p className="mt-1 text-[11px] text-muted">{entradas.comandas} comanda(s) · {comandasAbertas.length} em aberto</p>
+          <p className="mt-1 text-[11px] text-muted">{entradas.comandas} comanda(s) · {comandasAbertas.length} em aberto{comandasAtrasadas ? <span className="font-semibold text-danger"> · {comandasAtrasadas} atrasada(s)</span> : null}</p>
         </Link>
         <Link to="/financeiro/contas-a-pagar" className={`rounded-card border p-4 transition hover:shadow-card ${qtdUrgentes ? "border-danger/40 bg-danger/[0.05]" : "border-border bg-surface"}`}>
           <p className="text-xs font-semibold text-muted">Boletos para pagar hoje</p>
@@ -124,7 +125,7 @@ export function PainelHoje() {
                   <li key={c.id} className="flex items-center gap-3 py-2.5">
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold text-ink">{c.numero} · {c.cliente}</p>
-                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs"><span className={`rounded-full px-2 py-0.5 font-semibold ${cor}`}>{rotulo}</span><span className="text-muted">{c.entrega === "ENTREGA" ? "Entrega" : "Retirada"}</span></p>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">{c.atrasada && <span className="rounded-full bg-danger/10 px-2 py-0.5 font-bold text-danger">Atrasada · {c.dataAgendada ? `era para ${diaCurto(c.dataAgendada)}` : `desde ${diaCurto(dataLocalISO(new Date(c.criadoEm)))}`}</span>}<span className={`rounded-full px-2 py-0.5 font-semibold ${cor}`}>{rotulo}</span><span className="text-muted">{c.entrega === "ENTREGA" ? "Entrega" : "Retirada"}</span></p>
                     </div>
                     <strong className="whitespace-nowrap text-ink">{formatarMoeda(c.total)}</strong>
                   </li>

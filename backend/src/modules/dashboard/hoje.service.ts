@@ -1,6 +1,7 @@
 import { prisma } from "../../config/database";
 import { dataNaLoja, hojeCalendario, inicioDoDiaNaLoja } from "../../shared/datas";
 import { proximoDiaUtil } from "../../shared/diasUteis";
+import { comandaAtrasada } from "./atraso";
 import { gerarSalariosDeSabado, sabadoAPartirDe } from "../funcionarios/funcionarios.service";
 
 const DIA = 86_400_000;
@@ -30,11 +31,16 @@ export async function painelDeHoje() {
       select: { total: true },
     }),
     prisma.pedido.findMany({
-      where: { statusPagamento: { not: "CANCELADO" }, statusOperacao: { in: [...ABERTAS] }, criadoEm: { gte: new Date(inicio.getTime() - 3 * DIA) } },
+      where: {
+        statusPagamento: { not: "CANCELADO" },
+        statusOperacao: { in: [...ABERTAS] },
+        // Últimos 3 dias + encomendas cuja data já passou (atrasadas, mesmo anotadas há mais tempo)
+        OR: [{ criadoEm: { gte: new Date(inicio.getTime() - 3 * DIA) } }, { dataAgendada: { lt: hoje } }],
+      },
       orderBy: { criadoEm: "asc" },
       take: 40,
       select: {
-        id: true, numero: true, total: true, statusOperacao: true, statusPagamento: true, criadoEm: true, nomeCliente: true, tipoEntrega: true,
+        id: true, numero: true, total: true, statusOperacao: true, statusPagamento: true, criadoEm: true, nomeCliente: true, tipoEntrega: true, dataAgendada: true,
         cliente: { select: { nome: true, nomeFantasia: true } },
       },
     }),
@@ -101,6 +107,8 @@ export async function painelDeHoje() {
     comandasAbertas: abertas.map((p) => ({
       id: p.id, numero: p.numero, total: Number(p.total), status: p.statusOperacao, pagamento: p.statusPagamento, criadoEm: p.criadoEm,
       entrega: p.tipoEntrega, cliente: p.cliente?.nomeFantasia || p.cliente?.nome || p.nomeCliente || "Balcão",
+      dataAgendada: p.dataAgendada ? p.dataAgendada.toISOString().slice(0, 10) : null,
+      atrasada: comandaAtrasada(p, inicio, hoje),
     })),
     boletos: {
       vencidos, hoje: deHoje, proximoDiaUtil: proximos, dataProximoDiaUtil: proximoUtil,

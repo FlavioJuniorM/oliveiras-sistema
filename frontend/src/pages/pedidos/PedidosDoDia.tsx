@@ -306,6 +306,16 @@ export function PedidosDoDia() {
     return [...lista].sort((a, b) => (new Date(a.criadoEm).getTime() - new Date(b.criadoEm).getTime()) * (maisAntigaPrimeiro ? 1 : -1));
   }, [filtro, pedidos]);
 
+  // Atrasadas: encomenda com data já passada ou comanda de dia anterior, ainda não entregues
+  const qtdAtrasadas = useMemo(() => {
+    if (!ehHoje) return 0;
+    return pedidos.filter((pedido) => {
+      if (pedido.statusOperacao === "ENTREGUE") return false;
+      const encomenda = pedido.dataAgendada ? pedido.dataAgendada.slice(0, 10) : null;
+      return encomenda ? encomenda < dia : dataLocalISO(new Date(pedido.criadoEm)) !== dia;
+    }).length;
+  }, [pedidos, ehHoje, dia]);
+
   function atualizarPedidoNaLista(atualizado: Pedido) {
     const pedidoPreparado = prepararPedidoParaExibicao(atualizado);
     setPedidos((atuais) => atuais.map((pedido) => pedido.id === pedidoPreparado.id ? pedidoPreparado : pedido));
@@ -323,6 +333,7 @@ export function PedidosDoDia() {
       {ehFuturo && <div className="rounded-lg border border-primary/30 bg-primary/[0.06] px-4 py-3 text-sm font-semibold text-ink">Encomendas para {diaCurto(dia)}: pedidos já anotados para este dia.</div>}
       {!ehHoje && !ehFuturo && <div className="rounded-lg border border-gold/40 bg-gold/10 px-4 py-3 text-sm font-semibold text-ink">Histórico de {dia.split("-").reverse().join("/")}: comandas anotadas neste dia.</div>}
       {ehHoje && agendados.length > 0 && <div className="flex flex-col gap-2 rounded-lg border border-primary/25 bg-primary/[0.05] px-4 py-3 sm:flex-row sm:items-center"><p className="shrink-0 text-sm font-semibold text-ink">Encomendas para os próximos dias:</p><div className="flex flex-wrap gap-2">{agendados.slice(0, 8).map((a) => <button key={a.data} type="button" onClick={() => setDia(a.data)} className="min-h-9 rounded-full border border-primary/30 bg-white px-3 text-sm font-semibold text-primary hover:bg-primary hover:text-white">{diaCurto(a.data)} · {a.quantidade} {a.quantidade === 1 ? "pedido" : "pedidos"}</button>)}</div></div>}
+      {ehHoje && qtdAtrasadas > 0 && <div role="status" className="rounded-lg border border-danger/40 bg-danger/[0.06] px-4 py-3 text-sm font-semibold text-danger">{qtdAtrasadas === 1 ? "1 comanda atrasada: passou do dia e ainda não foi entregue." : `${qtdAtrasadas} comandas atrasadas: passaram do dia e ainda não foram entregues.`}</div>}
       {erro && <div className="rounded-lg bg-danger/10 px-4 py-3 text-sm text-danger">{erro}</div>}
       {carregando && <Card><p className="text-sm text-muted">Carregando comandas...</p></Card>}
       {!carregando && pedidosVisiveis.length === 0 && <Card className="py-12 text-center"><p className="font-display text-2xl uppercase tracking-wide text-ink">{filtro === "ANDAMENTO" ? "Tudo em dia" : "Nenhuma comanda aqui"}</p><p className="mt-2 text-sm text-muted">Os novos pedidos aparecerão automaticamente neste painel.</p></Card>}
@@ -334,11 +345,15 @@ export function PedidosDoDia() {
           const aguardando = cortesFeitos < pedido.itens.length;
           const encomenda = pedido.dataAgendada ? pedido.dataAgendada.slice(0, 10) : null;
           const emAbertoDesde = ehHoje && !encomenda && dataLocalISO(new Date(pedido.criadoEm)) !== dia && status !== "ENTREGUE";
-          return <div key={pedido.id} onClick={() => setComandaAberta(pedido)} className="flex cursor-pointer flex-col overflow-hidden rounded-card border border-border bg-surface text-left shadow-card transition hover:border-primary">
+          // Encomenda cuja data já passou e ainda não foi entregue
+          const encomendaAtrasada = ehHoje && !!encomenda && encomenda < dia && status !== "ENTREGUE";
+          const atrasada = emAbertoDesde || encomendaAtrasada;
+          return <div key={pedido.id} onClick={() => setComandaAberta(pedido)} className={`flex cursor-pointer flex-col overflow-hidden rounded-card border bg-surface text-left shadow-card transition hover:border-primary ${atrasada ? "border-danger/60" : "border-border"}`}>
             <div className={`flex items-center justify-between gap-2 px-4 py-2.5 ${config.fundo}`}><div className="flex min-w-0 items-baseline gap-2"><p className="font-display text-xl tracking-wide text-ink">{pedido.numero.slice(-6)}</p><p className="text-xs text-muted">{ehHoje && !emAbertoDesde ? horaCurta(pedido.criadoEm) : formatarDataHora(pedido.criadoEm)}</p></div><StatusBadge status={status} /></div>
             <div className="flex-1 px-4 py-3">
-              {encomenda && <p className="mb-2 mr-1 inline-block rounded bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">Encomenda para {diaCurto(encomenda)}</p>}
-              {emAbertoDesde && <p className="mb-2 inline-block rounded bg-danger/10 px-2 py-0.5 text-xs font-bold text-danger">Em aberto desde {new Date(pedido.criadoEm).toLocaleDateString("pt-BR")}</p>}
+              {encomenda && !encomendaAtrasada && <p className="mb-2 mr-1 inline-block rounded bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">Encomenda para {diaCurto(encomenda)}</p>}
+              {encomendaAtrasada && <p className="mb-2 mr-1 inline-block rounded bg-danger/10 px-2 py-0.5 text-xs font-bold text-danger">Atrasada · encomenda para {diaCurto(encomenda!)}</p>}
+              {emAbertoDesde && <p className="mb-2 inline-block rounded bg-danger/10 px-2 py-0.5 text-xs font-bold text-danger">Atrasada · em aberto desde {new Date(pedido.criadoEm).toLocaleDateString("pt-BR")}</p>}
               <div className="flex items-start justify-between gap-3"><p className="min-w-0 truncate text-base font-semibold text-ink">{nomeDoCliente(pedido)}</p>{aguardando ? <p className="whitespace-nowrap text-xs font-semibold text-gold-texto">{cortesFeitos}/{pedido.itens.length} pesados</p> : <p className="whitespace-nowrap font-bold text-ink">{formatarMoeda(pedido.total)}</p>}</div>
               <ul className="mt-2 space-y-1 text-sm">{pedido.itens.map((item) => <li key={item.id} className="flex items-baseline justify-between gap-2"><span className="min-w-0 text-ink"><span className={item.statusPreparo === "CORTADO" ? "text-success" : "text-muted"} aria-hidden="true">{item.statusPreparo === "CORTADO" ? "✓ " : "○ "}</span><span className="font-semibold">{item.produto?.nome}</span> <span className="text-muted">· {textoPedido(item)}{item.statusPreparo === "CORTADO" ? ` → ${textoReal(item)}` : ""}</span>{item.observacao && <span className="ml-1 rounded bg-gold/15 px-1.5 py-0.5 text-xs font-semibold text-gold-texto">{item.observacao}</span>}</span>{item.statusPreparo === "CORTADO" && <span className="whitespace-nowrap text-xs text-muted">{formatarMoeda(item.subtotal)}</span>}</li>)}</ul>
             </div>
