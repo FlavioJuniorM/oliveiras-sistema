@@ -13,7 +13,7 @@ const LOJA = {
   whatsappLink: "https://wa.me/5511994257471",
   instagram: "@carnesoliveiras",
   instagramLink: "https://www.instagram.com/carnesoliveiras/",
-  site: "https://claude.ai/artifact/3XNTMJSShpPZX44kJsTJ1Q",
+  site: "https://carnes-oliveiras.vercel.app",
   endereco: "Rua Ametista, 22 – Jd. Mutinga, Osasco (SP)",
   pagamento: "Débito, crédito e Pix",
   entrega: "Entregamos em Osasco, Barueri, Carapicuíba e arredores. Pedido mínimo R$\u00a0150 + taxa de entrega (a partir de R$\u00a06).",
