@@ -1,0 +1,90 @@
+/* ==========================================================================
+   NATAL: enfeites temporários do site (luzinhas, gorro, trenó e neve).
+   Tudo aqui fica por cima do site, sem mudar layout, textos ou imagens.
+   Para tirar: apague a linha <script src="natal.js" defer></script> do
+   index.html (e, se quiser, os arquivos natal.js e natal.css).
+   ========================================================================== */
+
+/* Luzinhas penduradas na borda de baixo do cabeçalho fixo */
+.natal-luzes {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 26px;
+  margin-top: -3px;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+.natal-luzes svg { display: block; width: 100%; height: 100%; }
+.natal-fio { fill: none; stroke: #2b4a2a; stroke-width: 1.6; }
+.natal-bocal { fill: #3d5a38; }
+.natal-lampada { animation: natal-pisca 2.4s ease-in-out infinite; }
+.natal-lampada.c0 { fill: #ff4b3e; filter: drop-shadow(0 0 4px #ff4b3ecc); }
+.natal-lampada.c1 { fill: #ffd34d; filter: drop-shadow(0 0 4px #ffd34dcc); }
+.natal-lampada.c2 { fill: #39d16f; filter: drop-shadow(0 0 4px #39d16fcc); }
+.natal-lampada.c3 { fill: #4fb3ff; filter: drop-shadow(0 0 4px #4fb3ffcc); }
+.natal-lampada.c4 { fill: #fff3d6; filter: drop-shadow(0 0 4px #fff3d6cc); }
+@keyframes natal-pisca {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .35; }
+}
+
+/* Gorro de Papai Noel no logo do cabeçalho */
+.natal-com-gorro { position: relative; }
+.natal-gorro {
+  position: absolute;
+  left: 17px;
+  top: -13px;
+  width: 30px;
+  height: 26px;
+  transform: rotate(22deg);
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Camada de neve e trenó nas faixas escuras do topo de cada página.
+   Fica atrás do conteúdo (que já está em z-index 1) e não recebe cliques. */
+.natal-camada {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.natal-neve { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* Trenó do Papai Noel cruzando a faixa vazia do topo da página inicial */
+.natal-treno {
+  position: absolute;
+  left: 0;
+  top: var(--natal-treno-top, 18px);
+  height: var(--natal-treno-h, 46px);
+  width: calc(var(--natal-treno-h, 46px) * 3.43);
+  transform: translateX(var(--natal-largura, 100vw));
+  animation: natal-voo 26s linear infinite;
+  animation-delay: 1.2s;
+}
+.natal-treno svg { display: block; width: 100%; height: 100%; animation: natal-balanco 2.2s ease-in-out infinite; }
+@keyframes natal-voo {
+  0% { transform: translateX(var(--natal-largura, 100vw)); }
+  55% { transform: translateX(calc(var(--natal-treno-h, 46px) * -3.6)); }
+  100% { transform: translateX(calc(var(--natal-treno-h, 46px) * -3.6)); }
+}
+@keyframes natal-balanco {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+/* Para quem prefere menos movimento: tudo parado, trenó estacionado à direita */
+@media (prefers-reduced-motion: reduce) {
+  .natal-lampada, .natal-treno svg { animation: none; }
+  .natal-treno {
+    animation: none;
+    left: auto;
+    right: 16px;
+    transform: none;
+  }
+  .natal-neve { display: none; }
+}
