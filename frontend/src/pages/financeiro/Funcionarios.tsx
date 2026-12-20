@@ -395,7 +395,7 @@ const TIPOS_DESCONTO: { id: Desconto["tipo"]; rotulo: string; exemplo: string }[
 ];
 
 /** Quantos sábados para trás ainda dá para lançar desconto (o backend usa a mesma regra). */
-const SABADOS_ANTERIORES_EDITAVEIS = 2;
+const SABADOS_ANTERIORES_EDITAVEIS = 3;
 
 /** Sábado de N semanas atrás, contando a partir do sábado desta semana. */
 function sabadoAnterior(semanas: number) {
@@ -404,7 +404,7 @@ function sabadoAnterior(semanas: number) {
   return d.toISOString().slice(0, 10);
 }
 
-/** Sábados que dá para escolher: os dois anteriores e o desta semana, do mais antigo para o mais novo. */
+/** Sábados que dá para escolher: os três anteriores e o desta semana, do mais antigo para o mais novo. */
 function sabadosParaDescontar() {
   const lista: string[] = [];
   for (let n = SABADOS_ANTERIORES_EDITAVEIS; n >= 1; n--) lista.push(sabadoAnterior(n));
@@ -424,7 +424,8 @@ function sabadoDoDesconto(dia: string) {
 function rotuloSemana(sabado: string) {
   if (sabado === proximoSabado()) return "esta semana";
   if (sabado === sabadoAnterior(1)) return "semana que fechou";
-  return "semana retrasada";
+  if (sabado === sabadoAnterior(2)) return "semana retrasada";
+  return "3 semanas atrás";
 }
 
 const sabadoCurto = (iso: string) => `sáb ${formatarDataCalendario(iso).slice(0, 5)}`;
@@ -616,7 +617,7 @@ function ModalDescontos({ funcionario, onFechar, onMudou }: { funcionario: Funci
 
           <section>
             <p className="text-sm font-semibold text-ink"><span className="mr-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-ink text-xs text-white">3</span>Descontar no salário de</p>
-            <div className="mt-2 grid grid-cols-3 gap-2">
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {opcoesSabado.map((s) => (
                 <button key={s} type="button" onClick={() => setSabadoEscolhido(s)} aria-pressed={sabadoAlvo === s}
                   className={`min-h-14 rounded-xl border-2 px-3 py-2 text-left ${sabadoAlvo === s ? "border-primary bg-primary/[0.06]" : "border-border bg-white hover:border-ink/30"}`}>
@@ -1024,7 +1025,7 @@ function ModalHistorico({ funcionario, onFechar, onFolha }: { funcionario: Funci
                           ) : p.editavel ? (
                             <AcertoSemana pagamento={p} funcionario={funcionario} onMudou={carregar} />
                           ) : (
-                            <p className="mt-3 text-xs text-muted">Semana fechada: só dá para alterar a semana atual e as duas anteriores. Ainda dá para anexar recibos.</p>
+                            <p className="mt-3 text-xs text-muted">Semana fechada: só dá para alterar a semana atual e as três anteriores. Ainda dá para anexar recibos.</p>
                           )}
                         </div>
                       )}
