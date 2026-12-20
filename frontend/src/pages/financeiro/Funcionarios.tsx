@@ -394,21 +394,37 @@ const TIPOS_DESCONTO: { id: Desconto["tipo"]; rotulo: string; exemplo: string }[
   { id: "OUTRO", rotulo: "Outro", exemplo: "Ex.: quebra de material" },
 ];
 
-/** Sábado em que o desconto vai entrar: o primeiro a partir do dia em que pegou, mas nunca um que já passou. */
-/** Sábado passado (a semana que fechou). Ainda dá para lançar e acertar nele. */
-function sabadoPassado() {
+/** Quantos sábados para trás ainda dá para lançar desconto (o backend usa a mesma regra). */
+const SABADOS_ANTERIORES_EDITAVEIS = 2;
+
+/** Sábado de N semanas atrás, contando a partir do sábado desta semana. */
+function sabadoAnterior(semanas: number) {
   const d = new Date(`${proximoSabado()}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - 7);
+  d.setUTCDate(d.getUTCDate() - 7 * semanas);
   return d.toISOString().slice(0, 10);
 }
 
-/** Sábado da semana em que pegou; semanas mais antigas que a passada caem no sábado passado. */
+/** Sábados que dá para escolher: os dois anteriores e o desta semana, do mais antigo para o mais novo. */
+function sabadosParaDescontar() {
+  const lista: string[] = [];
+  for (let n = SABADOS_ANTERIORES_EDITAVEIS; n >= 1; n--) lista.push(sabadoAnterior(n));
+  lista.push(proximoSabado());
+  return lista;
+}
+
+/** Sábado da semana em que pegou; semanas mais antigas caem no sábado mais antigo que ainda dá para mexer. */
 function sabadoDoDesconto(dia: string) {
   const d = new Date(`${dia}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7));
   const doDia = d.toISOString().slice(0, 10);
-  const limite = sabadoPassado();
+  const limite = sabadoAnterior(SABADOS_ANTERIORES_EDITAVEIS);
   return doDia > limite ? doDia : limite;
+}
+
+function rotuloSemana(sabado: string) {
+  if (sabado === proximoSabado()) return "esta semana";
+  if (sabado === sabadoAnterior(1)) return "semana que fechou";
+  return "semana retrasada";
 }
 
 const sabadoCurto = (iso: string) => `sáb ${formatarDataCalendario(iso).slice(0, 5)}`;
@@ -487,7 +503,7 @@ function ModalDescontos({ funcionario, onFechar, onMudou }: { funcionario: Funci
   const valorNumero = Number(valor.replace(/\./g, "").replace(",", ".")) || 0;
   const [sabadoEscolhido, setSabadoEscolhido] = useState<string | null>(null);
   const sabadoAlvo = sabadoEscolhido ?? (data ? sabadoDoDesconto(data) : "");
-  const opcoesSabado = [sabadoPassado(), proximoSabado()];
+  const opcoesSabado = sabadosParaDescontar();
   const jaNoSabado = descontos.filter((d) => !d.sabadoPago && d.sabado?.slice(0, 10) === sabadoAlvo).reduce((t, d) => t + d.valor, 0);
   const sobra = funcionario.salario - jaNoSabado - valorNumero;
   const passaDoSalario = sobra < 0;
@@ -600,16 +616,16 @@ function ModalDescontos({ funcionario, onFechar, onMudou }: { funcionario: Funci
 
           <section>
             <p className="text-sm font-semibold text-ink"><span className="mr-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-ink text-xs text-white">3</span>Descontar no salário de</p>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              {opcoesSabado.map((s, i) => (
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {opcoesSabado.map((s) => (
                 <button key={s} type="button" onClick={() => setSabadoEscolhido(s)} aria-pressed={sabadoAlvo === s}
                   className={`min-h-14 rounded-xl border-2 px-3 py-2 text-left ${sabadoAlvo === s ? "border-primary bg-primary/[0.06]" : "border-border bg-white hover:border-ink/30"}`}>
                   <span className={`block text-sm font-semibold ${sabadoAlvo === s ? "text-primary" : "text-ink"}`}>{sabadoCurto(s)}</span>
-                  <span className="block text-[11px] text-muted">{i === 0 ? "semana que fechou" : "esta semana"}</span>
+                  <span className="block text-[11px] text-muted">{rotuloSemana(s)}</span>
                 </button>
               ))}
             </div>
-            {sabadoAlvo === sabadoPassado() && <p className="mt-1.5 text-xs text-muted">Se esse sábado já estiver pago, o desconto vai para o próximo sábado em aberto.</p>}
+            {sabadoAlvo && sabadoAlvo < proximoSabado() && <p className="mt-1.5 text-xs text-muted">Se esse sábado já estiver pago, o desconto vai para o próximo sábado em aberto.</p>}
           </section>
 
           {erro && <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{erro}</p>}
@@ -1008,7 +1024,7 @@ function ModalHistorico({ funcionario, onFechar, onFolha }: { funcionario: Funci
                           ) : p.editavel ? (
                             <AcertoSemana pagamento={p} funcionario={funcionario} onMudou={carregar} />
                           ) : (
-                            <p className="mt-3 text-xs text-muted">Semana fechada: só dá para alterar a semana atual e a passada. Ainda dá para anexar recibos.</p>
+                            <p className="mt-3 text-xs text-muted">Semana fechada: só dá para alterar a semana atual e as duas anteriores. Ainda dá para anexar recibos.</p>
                           )}
                         </div>
                       )}

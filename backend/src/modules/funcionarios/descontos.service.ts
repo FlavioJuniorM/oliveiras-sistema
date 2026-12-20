@@ -21,19 +21,22 @@ const dm = (d: Date) => formatarDataCalendario(d).slice(0, 5);
 /** Salário de sábado que ainda pode receber desconto: não pago e sem pagamento parcial. */
 const contaAberta = { status: { in: ["PENDENTE" as const, "VENCIDO" as const] }, valorPago: 0 };
 
+/** Quantos sábados para trás ainda dá para mexer (lançar desconto e acertar a semana). */
+export const SABADOS_ANTERIORES_EDITAVEIS = 2;
+
 /**
- * Sábados que ainda dá para mexer: o sábado passado e daqui para frente.
- * (A semana vira no domingo; o sábado anterior continua editável para acertos.)
+ * Sábados que ainda dá para mexer: os dois sábados anteriores e daqui para frente.
+ * (A semana vira no domingo; os sábados anteriores continuam editáveis para acertos.)
  */
 export function primeiroSabadoEditavel() {
-  return new Date(sabadoAPartirDe(hojeCalendario()).getTime() - 7 * DIA_MS);
+  return new Date(sabadoAPartirDe(hojeCalendario()).getTime() - SABADOS_ANTERIORES_EDITAVEIS * 7 * DIA_MS);
 }
 
 async function contaDaSemanaEditavel(contaId: string) {
   const conta = await prisma.contaPagar.findUnique({ where: { id: contaId }, include: { funcionario: true } });
   if (!conta || !conta.funcionarioId || !conta.funcionario) throw new ErroFuncionario("Pagamento não encontrado.");
   if (conta.vencimento < primeiroSabadoEditavel()) {
-    throw new ErroFuncionario("Só dá para alterar a semana atual e a semana passada.");
+    throw new ErroFuncionario("Só dá para alterar a semana atual e as duas anteriores.");
   }
   return conta as typeof conta & { funcionario: NonNullable<typeof conta.funcionario> };
 }
@@ -43,7 +46,7 @@ export interface NovoDesconto {
   data: Date;
   valor: number;
   descricao?: string | null;
-  /** Sábado escolhido para descontar (semana passada ou atual). Sem ele, o sistema escolhe. */
+  /** Sábado escolhido para descontar (uma das duas semanas anteriores ou a atual). Sem ele, o sistema escolhe. */
   sabado?: Date | null;
 }
 
@@ -62,14 +65,14 @@ export async function lancarDesconto(funcionarioId: string, dados: NovoDesconto,
   await gerarSalariosDeSabado();
 
   // Sábado a partir do dia em que pegou, mas nunca um sábado que já passou
-  // Sábado da semana em que pegou, mas nunca antes do sábado passado (semanas mais antigas já fecharam).
+  // Sábado da semana em que pegou, mas nunca antes do primeiro sábado editável (semanas mais antigas já fecharam).
   // Se aquele sábado já foi pago, vai para o próximo em aberto.
   const inicioDesconto = sabadoAPartirDe(dados.data);
   const limite = primeiroSabadoEditavel();
   let primeiroSabado = inicioDesconto > limite ? inicioDesconto : limite;
   if (dados.sabado) {
     if (dados.sabado.getUTCDay() !== 6) throw new ErroFuncionario("Escolha um sábado.");
-    if (dados.sabado < limite) throw new ErroFuncionario("Só dá para descontar na semana passada ou nas próximas.");
+    if (dados.sabado < limite) throw new ErroFuncionario("Só dá para descontar nas duas semanas anteriores ou nas próximas.");
     primeiroSabado = dados.sabado;
   }
 
