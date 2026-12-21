@@ -4,8 +4,19 @@ import { dataNaLoja, formatarDataCalendario, hojeCalendario } from "../../shared
 import { ajustarVencimento, motivoNaoUtil, proximoDiaUtil } from "../../shared/diasUteis";
 import { prisma } from "../../config/database";
 import { registrarLog } from "../../shared/registrarLog";
+import { ErroMesFechado, garantirContaDeMesAberto } from "../funcionarios/travaMes";
 
 export class ErroContaPagar extends Error {}
+
+/** Salário de sábado num mês fechado do funcionário não pode ser mexido aqui. */
+async function travaDoSalario(conta: { funcionarioId: string | null; vencimento: Date }) {
+  try {
+    await garantirContaDeMesAberto(conta);
+  } catch (erro) {
+    if (erro instanceof ErroMesFechado) throw new ErroContaPagar(erro.message);
+    throw erro;
+  }
+}
 
 interface CriarContaPagarInput {
   fornecedor: string;
@@ -220,6 +231,7 @@ export async function pagarContaPagar(
 ) {
   const conta = await prisma.contaPagar.findUniqueOrThrow({ where: { id } });
   if (juros < 0) throw new ErroContaPagar("Os juros não podem ser negativos.");
+  await travaDoSalario(conta);
 
   const totalPago = Number((Number(conta.valorPago) + valorPago).toFixed(2));
   const quitado = totalPago >= Number(conta.valor);
@@ -253,6 +265,7 @@ export async function pagarContaPagar(
 
 export async function excluirLancamentoContaPagar(id: string, usuarioId: string) {
   const conta = await prisma.contaPagar.findUniqueOrThrow({ where: { id } });
+  await travaDoSalario(conta);
 
   // Não apaga do banco — apenas marca como cancelada, mantendo o histórico (regra 18)
   const contaCancelada = await prisma.contaPagar.update({
@@ -310,6 +323,7 @@ export async function definirJuros(id: string, juros: number, usuarioId: string)
   const conta = await prisma.contaPagar.findUnique({ where: { id } });
   if (!conta) throw new ErroContaPagar("Conta não encontrada.");
   if (Number(conta.valorPago) <= 0) throw new ErroContaPagar("Registre o pagamento antes de lançar os juros.");
+  await travaDoSalario(conta);
   const atualizada = await prisma.contaPagar.update({ where: { id }, data: { juros } });
   await registrarLog({
     usuarioId,
@@ -351,6 +365,8 @@ export async function definirRecorrencia(id: string, ativa: boolean, usuarioId: 
 export async function alterarContaPagar(id: string, dados: AlterarContaPagarInput, usuarioId: string) {
   const conta = await prisma.contaPagar.findUnique({ where: { id } });
   if (!conta) throw new ErroContaPagar("Conta não encontrada.");
+  await travaDoSalario(conta);
+  await travaDoSalario({ funcionarioId: conta.funcionarioId, vencimento: dados.vencimento });
 
   const valorPago = Number(conta.valorPago);
   if (dados.valor + 0.001 < valorPago) {
@@ -386,6 +402,7 @@ export async function alterarContaPagar(id: string, dados: AlterarContaPagarInpu
 export async function excluirContaPagar(id: string, usuarioId: string) {
   const conta = await prisma.contaPagar.findUnique({ where: { id } });
   if (!conta) throw new ErroContaPagar("Conta não encontrada.");
+  await travaDoSalario(conta);
   const descontos = await prisma.descontoFuncionario.count({ where: { contaPagarId: id } });
   if (descontos > 0) {
     throw new ErroContaPagar("Este salário tem descontos lançados (vale/adiantamento/carne). Exclua os descontos na aba Funcionários antes de excluir o sábado.");

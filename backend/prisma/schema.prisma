@@ -352,6 +352,7 @@ model Funcionario {
   criadoEm         DateTime       @default(now()) @map("criado_em")
   contas           ContaPagar[]
   descontos        DescontoFuncionario[]
+  fechamentos      FechamentoMes[]
 
   @@map("funcionarios")
 }
@@ -504,4 +505,49 @@ model AnexoConta {
 
   @@index([contaPagarId])
   @@map("anexos_contas")
+}
+
+enum StatusFechamentoMes {
+  ABERTO // ainda não fechado (pode já ter recibo mensal anexado)
+  FECHADO // pago, com recibo mensal assinado: travado
+  REABERTO // destravado para corrigir / lançar algo atrasado
+}
+
+/// Mês de pagamento de um funcionário (pelo sábado do pagamento).
+/// Fecha depois de pago e com o recibo mensal assinado; fechado fica travado até alguém destravar.
+model FechamentoMes {
+  id               String              @id @default(uuid())
+  funcionarioId    String              @map("funcionario_id")
+  funcionario      Funcionario         @relation(fields: [funcionarioId], references: [id], onDelete: Cascade)
+  mes              String // AAAA-MM
+  status           StatusFechamentoMes @default(ABERTO)
+  totalLiquido     Decimal?            @map("total_liquido") @db.Decimal(12, 2) // total do mês quando fechou
+  fechadoEm        DateTime?           @map("fechado_em")
+  fechadoPorId     String?             @map("fechado_por_id")
+  reabertoEm       DateTime?           @map("reaberto_em")
+  reabertoPorId    String?             @map("reaberto_por_id")
+  motivoReabertura String?             @map("motivo_reabertura")
+  criadoEm         DateTime            @default(now()) @map("criado_em")
+  atualizadoEm     DateTime            @updatedAt @map("atualizado_em")
+  anexos           AnexoFechamento[]
+
+  @@unique([funcionarioId, mes])
+  @@map("fechamentos_mes")
+}
+
+/// Foto (ou PDF) do recibo mensal assinado pelo funcionário.
+model AnexoFechamento {
+  id           String        @id @default(uuid())
+  fechamentoId String        @map("fechamento_id")
+  fechamento   FechamentoMes @relation(fields: [fechamentoId], references: [id], onDelete: Cascade)
+  nome         String
+  tipoMime     String        @map("tipo_mime")
+  tamanho      Int
+  dados        Bytes
+  totalNoEnvio Decimal       @map("total_no_envio") @db.Decimal(12, 2) // total líquido do mês quando o recibo foi enviado
+  criadoPorId  String?       @map("criado_por_id")
+  criadoEm     DateTime      @default(now()) @map("criado_em")
+
+  @@index([fechamentoId])
+  @@map("anexos_fechamento")
 }

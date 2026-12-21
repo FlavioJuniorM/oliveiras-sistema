@@ -1,4 +1,4 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import { z } from "zod";
 import { autenticar } from "../../middlewares/autenticacao";
 import { somentePapel } from "../../middlewares/permissoes";
@@ -19,6 +19,9 @@ import {
   listarDescontos,
   marcarSemanaComoPaga,
 } from "./descontos.service";
+import { anexarReciboMensal, arquivoReciboMensal, destravarMes, excluirReciboMensal, fecharMes, reciboDoMes, validarMes } from "./fechamentos.service";
+import { ErroMesFechado } from "./travaMes";
+import { TAMANHO_MAXIMO, TIPOS_ACEITOS, tipoPeloConteudo } from "../anexos/anexos.routes";
 import { calcularDireitos, excluirExtra, lancarExtra, listarExtras, marcarFeriasEmDia, TIPOS_EXTRA, TipoExtra } from "./extras.service";
 
 export const funcionariosRouter = Router();
@@ -104,7 +107,7 @@ const descontoSchema = z.object({
 });
 
 function tratarErro(res: import("express").Response, erro: unknown, mensagem: string) {
-  if (erro instanceof ErroFuncionario) return res.status(400).json({ erro: erro.message });
+  if (erro instanceof ErroFuncionario || erro instanceof ErroMesFechado) return res.status(400).json({ erro: erro.message });
   console.error(erro);
   return res.status(500).json({ erro: mensagem });
 }
@@ -118,6 +121,85 @@ funcionariosRouter.get("/folha", async (req, res) => {
     return res.json(await folhaDoSabado(new Date(`${sabado}T00:00:00Z`), funcionarioId));
   } catch (erro) {
     return tratarErro(res, erro, "Erro interno ao montar a folha de pagamento.");
+  }
+});
+
+// ───────────── Recibo do mês e fechamento mensal ─────────────
+
+// GET /funcionarios/mes?mes=2026-12[&funcionarioId=...]
+funcionariosRouter.get("/mes", async (req, res) => {
+  try {
+    const mes = validarMes(String(req.query.mes ?? ""));
+    const funcionarioId = typeof req.query.funcionarioId === "string" && req.query.funcionarioId ? req.query.funcionarioId : undefined;
+    return res.json(await reciboDoMes(mes, funcionarioId));
+  } catch (erro) {
+    return tratarErro(res, erro, "Erro interno ao montar o recibo do mês.");
+  }
+});
+
+// Foto (ou PDF) do recibo do mês assinado — corpo = o arquivo
+funcionariosRouter.post(
+  "/:id/meses/:mes/recibo",
+  express.raw({ type: () => true, limit: TAMANHO_MAXIMO }),
+  async (req, res) => {
+    const corpo = req.body as Buffer;
+    if (!Buffer.isBuffer(corpo) || corpo.length === 0) return res.status(400).json({ erro: "Escolha um arquivo." });
+    const tipoMime = tipoPeloConteudo(corpo);
+    if (!tipoMime || !TIPOS_ACEITOS.includes(tipoMime)) return res.status(400).json({ erro: "Envie uma foto (JPG, PNG) ou um PDF." });
+    let nome = "recibo-do-mes";
+    try {
+      nome = decodeURIComponent(String(req.header("x-nome-arquivo") ?? nome));
+    } catch {
+      // nome inválido: usa o padrão
+    }
+    nome = nome.replace(/[\\/\r\n]/g, "_").slice(0, 120) || "recibo-do-mes";
+    try {
+      return res.status(201).json(await anexarReciboMensal(req.params.id, req.params.mes, { dados: corpo, nome, tipoMime }, req.usuario!.id));
+    } catch (erro) {
+      return tratarErro(res, erro, "Erro interno ao salvar o recibo do mês.");
+    }
+  }
+);
+
+funcionariosRouter.get("/recibos-mensais/:anexoId", async (req, res) => {
+  try {
+    const anexo = await arquivoReciboMensal(req.params.anexoId);
+    if (!anexo) return res.status(404).json({ erro: "Arquivo não encontrado." });
+    res.setHeader("Content-Type", anexo.tipoMime);
+    res.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(anexo.nome)}`);
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    return res.send(Buffer.from(anexo.dados));
+  } catch (erro) {
+    return tratarErro(res, erro, "Erro interno ao abrir o arquivo.");
+  }
+});
+
+funcionariosRouter.delete("/recibos-mensais/:anexoId", async (req, res) => {
+  try {
+    await excluirReciboMensal(req.params.anexoId, req.usuario!.id);
+    return res.status(204).end();
+  } catch (erro) {
+    return tratarErro(res, erro, "Erro interno ao excluir o recibo.");
+  }
+});
+
+funcionariosRouter.post("/:id/meses/:mes/fechar", async (req, res) => {
+  try {
+    await fecharMes(req.params.id, req.params.mes, req.usuario!.id);
+    return res.json({ ok: true });
+  } catch (erro) {
+    return tratarErro(res, erro, "Erro interno ao fechar o mês.");
+  }
+});
+
+funcionariosRouter.post("/:id/meses/:mes/destravar", async (req, res) => {
+  const v = z.object({ motivo: z.string().max(300).nullable().optional() }).safeParse(req.body ?? {});
+  if (!v.success) return res.status(400).json({ erro: "Motivo muito longo." });
+  try {
+    await destravarMes(req.params.id, req.params.mes, v.data.motivo?.trim() || null, req.usuario!.id);
+    return res.json({ ok: true });
+  } catch (erro) {
+    return tratarErro(res, erro, "Erro interno ao destravar o mês.");
   }
 });
 

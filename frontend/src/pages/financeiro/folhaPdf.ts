@@ -363,3 +363,250 @@ export async function gerarPdfFolha(folhas: FolhaFuncionario[]) {
   const nome = folhas.length === 1 ? folhas[0].funcionario.nome.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-") : "equipe";
   doc.save(`folha-${nome}-${sabado}.pdf`);
 }
+
+// ───────────── Recibo do mês (todas as semanas do mês num recibo só) ─────────────
+
+export interface SemanaMes {
+  contaId: string;
+  sabado: string;
+  inicioSemana: string;
+  salarioBruto: number;
+  descontos: DescontoFolha[];
+  totalDescontos: number;
+  liquido: number;
+  status: string;
+  valorPago: number;
+  dataPagamento: string | null;
+  formaPagamento: string | null;
+  todoDescontado?: boolean;
+}
+
+export interface ReciboMes {
+  mes: string; // AAAA-MM
+  funcionario: FolhaFuncionario["funcionario"];
+  semanas: SemanaMes[];
+  totalBruto: number;
+  totalDescontos: number;
+  totalLiquido: number;
+  totalPago: number;
+  tudoPago: boolean;
+}
+
+const NOMES_MES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+export const nomeMes = (mes: string) => `${NOMES_MES[Number(mes.slice(5, 7)) - 1]} de ${mes.slice(0, 4)}`;
+
+export async function gerarPdfReciboMensal(recibos: ReciboMes[]) {
+  if (recibos.length === 0) return;
+  const doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
+  const logo = await carregarLogo();
+
+  const cor = (c: RGB) => doc.setTextColor(c[0], c[1], c[2]);
+  const preencher = (c: RGB) => doc.setFillColor(c[0], c[1], c[2]);
+  const tracar = (c: RGB) => doc.setDrawColor(c[0], c[1], c[2]);
+  const fonte = (t: number, e: "normal" | "bold" = "normal") => {
+    doc.setFont("helvetica", e);
+    doc.setFontSize(t);
+  };
+  const texto = (t: string, x: number, y: number, o?: Parameters<typeof doc.text>[3]) => doc.text(limpar(t), x, y, o);
+  const cortar = (t: string, w: number) => {
+    let s = limpar(t);
+    if (doc.getTextWidth(s) <= w) return s;
+    while (s.length > 1 && doc.getTextWidth(`${s}…`) > w) s = s.slice(0, -1);
+    return `${s}…`;
+  };
+
+  function via(r: ReciboMes, y0: number, rotuloVia: string) {
+    let y = y0;
+    const mesNome = nomeMes(r.mes);
+    if (logo) doc.addImage(logo, "JPEG", M, y, 17, 17);
+    const tx = logo ? M + 21 : M;
+    cor(VINHO);
+    fonte(7.5, "bold");
+    texto("CASA DE CARNES OLIVEIRAS", tx, y + 5);
+    cor(TINTA);
+    fonte(13.5, "bold");
+    texto("Recibo de pagamento mensal", tx, y + 11.5);
+    cor(CINZA);
+    fonte(8);
+    const primeira = r.semanas[0];
+    const ultima = r.semanas[r.semanas.length - 1];
+    texto(`Mês de ${mesNome}  ·  ${r.semanas.length} semana(s): ${dataBR(primeira.inicioSemana)} a ${dataBR(ultima.sabado)}`, tx, y + 16.3);
+    fonte(7, "bold");
+    preencher(FUNDO);
+    const wVia = doc.getTextWidth(rotuloVia) + 6;
+    doc.roundedRect(L - M - wVia, y + 1, wVia, 5.5, 1.5, 1.5, "F");
+    cor(VINHO);
+    texto(rotuloVia, L - M - wVia / 2, y + 4.8, { align: "center" });
+    y += 21;
+    preencher(VINHO);
+    doc.rect(M, y, U, 0.6, "F");
+    y += 4;
+
+    // Dados do funcionário
+    preencher(FUNDO);
+    doc.roundedRect(M, y, U, 9.5, 1.8, 1.8, "F");
+    const campos: [string, string][] = [
+      ["Funcionário", r.funcionario.nome],
+      ["Função", r.funcionario.funcao || "—"],
+      ["CPF", r.funcionario.cpf || "—"],
+      ["Vínculo", r.funcionario.registrado ? "Carteira assinada" : "Sem registro"],
+    ];
+    const colW = U / 4;
+    campos.forEach(([rotulo, valor], i) => {
+      const cx = M + 3 + i * colW;
+      cor(CINZA);
+      fonte(6.5);
+      texto(rotulo.toUpperCase(), cx, y + 3.6);
+      cor(TINTA);
+      fonte(8.5, i === 0 ? "bold" : "normal");
+      texto(cortar(valor, colW - 5), cx, y + 7.6);
+    });
+    y += 13;
+
+    // Tabela das semanas
+    const cSal = M + U * 0.56;
+    const cDesc = M + U * 0.71;
+    const cLiq = M + U * 0.85;
+    const cPago = M + U;
+    preencher(VINHO);
+    doc.rect(M, y, U, 6, "F");
+    doc.setTextColor(255, 255, 255);
+    fonte(7.2, "bold");
+    texto("SEMANA", M + 2, y + 4.1);
+    texto("SALÁRIO", cSal - 2, y + 4.1, { align: "right" });
+    texto("DESCONTOS", cDesc - 2, y + 4.1, { align: "right" });
+    texto("LÍQUIDO", cLiq - 2, y + 4.1, { align: "right" });
+    texto("PAGO EM", cPago - 2, y + 4.1, { align: "right" });
+    y += 6;
+    r.semanas.forEach((s, i) => {
+      const detalhe = s.descontos.map((d) => `${d.rotulo} ${moeda(d.valor)}${d.descricao ? ` (${d.descricao})` : ""}`).join(" · ");
+      fonte(6.6);
+      const linhasDet = detalhe ? doc.splitTextToSize(limpar(detalhe), cSal - M - 8).slice(0, 2) : [];
+      const h = 5.6 + linhasDet.length * 2.9;
+      if (i % 2 === 0) {
+        preencher([250, 249, 247]);
+        doc.rect(M, y, U, h, "F");
+      }
+      cor(TINTA);
+      fonte(8, "bold");
+      texto(`${dataBR(s.inicioSemana).slice(0, 5)} a ${dataBR(s.sabado).slice(0, 5)}`, M + 2, y + 3.9);
+      fonte(8);
+      cor(VERDE);
+      texto(moeda(s.salarioBruto), cSal - 2, y + 3.9, { align: "right" });
+      cor(VERMELHO);
+      texto(s.totalDescontos > 0 ? `- ${moeda(s.totalDescontos)}` : "—", cDesc - 2, y + 3.9, { align: "right" });
+      cor(TINTA);
+      fonte(8, "bold");
+      texto(moeda(s.liquido), cLiq - 2, y + 3.9, { align: "right" });
+      fonte(7.2);
+      cor(s.status === "PAGO" ? VERDE : CINZA);
+      const pago = s.todoDescontado ? "todo descontado" : s.status === "PAGO" && s.dataPagamento ? `${dataBR(s.dataPagamento.slice(0, 10)).slice(0, 5)}${s.formaPagamento ? ` ${s.formaPagamento}` : ""}` : "a pagar";
+      texto(cortar(pago, cPago - cLiq - 4), cPago - 2, y + 3.9, { align: "right" });
+      if (linhasDet.length) {
+        cor(CINZA);
+        fonte(6.6);
+        doc.text(linhasDet, M + 4, y + 6.8);
+      }
+      tracar(LINHA);
+      doc.setLineWidth(0.15);
+      doc.line(M, y + h, M + U, y + h);
+      y += h;
+    });
+
+    // Totais
+    y += 3;
+    const wTot = 78;
+    const xTot = M + U - wTot;
+    const totLinha = (rotulo: string, valor: string, c: RGB) => {
+      cor(CINZA);
+      fonte(8);
+      texto(rotulo, xTot, y + 3.5);
+      cor(c);
+      fonte(8.5, "bold");
+      texto(valor, M + U - 2, y + 3.5, { align: "right" });
+      y += 5;
+    };
+    const yTotais = y;
+    totLinha("Total de salários do mês", moeda(r.totalBruto), TINTA);
+    totLinha("Total de descontos", r.totalDescontos > 0 ? `- ${moeda(r.totalDescontos)}` : moeda(0), VERMELHO);
+    preencher(VINHO);
+    doc.roundedRect(xTot - 2, y + 0.5, wTot + 2, 8, 1.5, 1.5, "F");
+    doc.setTextColor(255, 255, 255);
+    fonte(8.5, "bold");
+    texto("TOTAL LÍQUIDO DO MÊS", xTot + 1, y + 5.6);
+    fonte(11, "bold");
+    texto(moeda(r.totalLiquido), M + U - 2, y + 5.9, { align: "right" });
+    y += 11;
+
+    cor(CINZA);
+    fonte(6.8, "bold");
+    texto("TOTAL LÍQUIDO POR EXTENSO", M, yTotais + 3.5);
+    cor(TINTA);
+    fonte(8);
+    const extenso = doc.splitTextToSize(limpar(`(${porExtenso(r.totalLiquido)})`), U - wTot - 8);
+    doc.text(extenso, M, yTotais + 7.6);
+
+    y += 1;
+    const declaracao =
+      `Declaro que recebi da CASA DE CARNES OLIVEIRAS a importância líquida total de ${moeda(r.totalLiquido)} (${porExtenso(r.totalLiquido)}), ` +
+      `referente aos meus salários semanais do mês de ${mesNome}, conforme as semanas listadas acima` +
+      (r.totalDescontos > 0 ? `, já descontados os adiantamentos, vales e mercadorias que retirei, os quais conferi e com os quais estou de acordo.` : `, sem nenhum desconto.`) +
+      ` Dou plena quitação dos valores deste mês.`;
+    cor(TINTA);
+    fonte(7.8);
+    const linhasDecl = doc.splitTextToSize(limpar(declaracao), U);
+    doc.text(linhasDecl, M, y + 3);
+    y += linhasDecl.length * 3.4 + 12;
+
+    tracar(TINTA);
+    doc.setLineWidth(0.3);
+    const wAss = (U - 10) / 2;
+    doc.line(M, y, M + wAss, y);
+    doc.line(M + wAss + 10, y, M + U, y);
+    cor(TINTA);
+    fonte(8, "bold");
+    texto(r.funcionario.nome, M + wAss / 2, y + 4, { align: "center" });
+    texto("Casa de Carnes Oliveiras", M + wAss + 10 + wAss / 2, y + 4, { align: "center" });
+    cor(CINZA);
+    fonte(7);
+    texto("Assinatura do funcionário", M + wAss / 2, y + 7.5, { align: "center" });
+    texto("Responsável pelo pagamento", M + wAss + 10 + wAss / 2, y + 7.5, { align: "center" });
+    y += 12;
+    fonte(7.5);
+    cor(TINTA);
+    texto("Data: ____/____/________", M, y + 2);
+    cor(CINZA);
+    fonte(6.5);
+    texto(
+      r.funcionario.registrado ? "Os descontos legais (INSS/FGTS) seguem no holerite oficial do contador." : "Recibo de controle interno de pagamento mensal.",
+      M + U,
+      y + 2,
+      { align: "right" }
+    );
+    return y + 4;
+  }
+
+  recibos.forEach((r, i) => {
+    if (i > 0) doc.addPage();
+    const fim = via(r, 10, "1ª VIA — EMPRESA");
+    const altura = fim - 10;
+    const corte = Math.max(fim + 6, 148.5);
+    if (corte + 6 + altura <= 297 - 6) {
+      tracar([170, 170, 170]);
+      doc.setLineWidth(0.2);
+      doc.setLineDashPattern([1.5, 1.5], 0);
+      doc.line(6, corte, L - 6, corte);
+      doc.setLineDashPattern([], 0);
+      cor([150, 150, 150]);
+      fonte(6);
+      texto("- - -  recorte aqui  - - -", L / 2, corte - 1.2, { align: "center" });
+      via(r, corte + 6, "2ª VIA — FUNCIONÁRIO");
+    } else {
+      doc.addPage();
+      via(r, 10, "2ª VIA — FUNCIONÁRIO");
+    }
+  });
+
+  const nome = recibos.length === 1 ? recibos[0].funcionario.nome.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-") : "equipe";
+  doc.save(`recibo-mensal-${nome}-${recibos[0].mes}.pdf`);
+}

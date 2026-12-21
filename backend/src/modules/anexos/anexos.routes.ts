@@ -4,6 +4,7 @@ import { autenticar } from "../../middlewares/autenticacao";
 import { somentePapel } from "../../middlewares/permissoes";
 import { registrarLog } from "../../shared/registrarLog";
 import { formatarDataCalendario } from "../../shared/datas";
+import { ErroMesFechado, garantirContaDeMesAberto } from "../funcionarios/travaMes";
 
 /**
  * Comprovantes de pagamento e recibos assinados (foto ou PDF) de uma conta a pagar.
@@ -13,11 +14,11 @@ import { formatarDataCalendario } from "../../shared/datas";
 export const anexosRouter = Router();
 anexosRouter.use(autenticar, somentePapel("ADMINISTRATIVO"));
 
-const TAMANHO_MAXIMO = 4 * 1024 * 1024;
-const TIPOS_ACEITOS = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "application/pdf"];
+export const TAMANHO_MAXIMO = 4 * 1024 * 1024;
+export const TIPOS_ACEITOS = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "application/pdf"];
 
 // Confere o conteúdo real do arquivo (não só o nome/tipo informado)
-function tipoPeloConteudo(b: Buffer): string | null {
+export function tipoPeloConteudo(b: Buffer): string | null {
   if (b.length < 12) return null;
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
   if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
@@ -46,6 +47,7 @@ anexosRouter.post(
     try {
       const conta = await prisma.contaPagar.findUnique({ where: { id: contaPagarId } });
       if (!conta) return res.status(404).json({ erro: "Conta não encontrada." });
+      await garantirContaDeMesAberto(conta);
       let nome = "arquivo";
       try {
         nome = decodeURIComponent(String(req.header("x-nome-arquivo") ?? "arquivo"));
@@ -67,6 +69,7 @@ anexosRouter.post(
       });
       return res.status(201).json(anexo);
     } catch (erro) {
+      if (erro instanceof ErroMesFechado) return res.status(400).json({ erro: erro.message });
       console.error(erro);
       return res.status(500).json({ erro: "Erro interno ao salvar o arquivo." });
     }
@@ -90,8 +93,9 @@ anexosRouter.get("/:id", async (req, res) => {
 
 anexosRouter.delete("/:id", async (req, res) => {
   try {
-    const anexo = await prisma.anexoConta.findUnique({ where: { id: req.params.id }, select: { id: true, nome: true, contaPagarId: true } });
+    const anexo = await prisma.anexoConta.findUnique({ where: { id: req.params.id }, select: { id: true, nome: true, contaPagarId: true, contaPagar: { select: { funcionarioId: true, vencimento: true } } } });
     if (!anexo) return res.status(404).json({ erro: "Arquivo não encontrado." });
+    await garantirContaDeMesAberto(anexo.contaPagar);
     await prisma.anexoConta.delete({ where: { id: anexo.id } });
     await registrarLog({
       usuarioId: req.usuario!.id,
@@ -102,6 +106,7 @@ anexosRouter.delete("/:id", async (req, res) => {
     });
     return res.status(204).end();
   } catch (erro) {
+    if (erro instanceof ErroMesFechado) return res.status(400).json({ erro: erro.message });
     console.error(erro);
     return res.status(500).json({ erro: "Erro interno ao excluir o arquivo." });
   }

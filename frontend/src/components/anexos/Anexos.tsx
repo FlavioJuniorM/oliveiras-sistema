@@ -19,7 +19,13 @@ export interface Anexo {
   tipoMime: string;
   tamanho: number;
   criadoEm: string;
+  /** Caminho do arquivo na API quando não é anexo de conta (ex.: recibo do mês). */
+  url?: string;
+  /** Nome mostrado no botão (padrão: "Recibo assinado" / "Comprovante"). */
+  rotulo?: string;
 }
+
+const caminhoDo = (a: { id: string; url?: string }) => a.url ?? `/anexos/${a.id}`;
 
 const ehPdf = (f: { type?: string; tipoMime?: string; name?: string; nome?: string }) =>
   (f.type ?? f.tipoMime) === "application/pdf" || /\.pdf$/i.test(f.name ?? f.nome ?? "");
@@ -51,9 +57,14 @@ async function prepararArquivo(arquivo: File): Promise<Blob> {
 }
 
 export async function enviarAnexo(contaPagarId: string, tipo: TipoAnexo, arquivo: File): Promise<Anexo> {
+  return enviarArquivoPara<Anexo>(`/anexos?contaPagarId=${encodeURIComponent(contaPagarId)}&tipo=${tipo}`, arquivo);
+}
+
+/** Envia uma foto (reduzida) ou PDF para um caminho da API que recebe o arquivo no corpo. */
+export async function enviarArquivoPara<T>(caminho: string, arquivo: File): Promise<T> {
   const corpo = await prepararArquivo(arquivo);
   const nome = ehPdf(arquivo) ? arquivo.name : arquivo.name.replace(/\.[^.]+$/, "") + ".jpg";
-  const resposta = await fetch(`${BASE_URL}/anexos?contaPagarId=${encodeURIComponent(contaPagarId)}&tipo=${tipo}`, {
+  const resposta = await fetch(`${BASE_URL}${caminho}`, {
     method: "POST",
     headers: {
       "Content-Type": corpo.type || "application/octet-stream",
@@ -64,19 +75,19 @@ export async function enviarAnexo(contaPagarId: string, tipo: TipoAnexo, arquivo
   });
   const dados = await resposta.json().catch(() => ({}));
   if (!resposta.ok) throw new ErroApi(dados.erro || (resposta.status === 413 ? "Arquivo grande demais (máx. 4 MB)." : "Não foi possível enviar o arquivo."), resposta.status);
-  return dados as Anexo;
+  return dados as T;
 }
 
-export async function excluirAnexo(id: string) {
-  const resposta = await fetch(`${BASE_URL}/anexos/${id}`, { method: "DELETE", headers: token() ? { Authorization: `Bearer ${token()}` } : {} });
+export async function excluirAnexo(anexo: { id: string; url?: string }) {
+  const resposta = await fetch(`${BASE_URL}${caminhoDo(anexo)}`, { method: "DELETE", headers: token() ? { Authorization: `Bearer ${token()}` } : {} });
   if (!resposta.ok) {
     const dados = await resposta.json().catch(() => ({}));
     throw new ErroApi(dados.erro || "Não foi possível excluir o arquivo.", resposta.status);
   }
 }
 
-async function baixarAnexo(id: string) {
-  const resposta = await fetch(`${BASE_URL}/anexos/${id}`, { headers: token() ? { Authorization: `Bearer ${token()}` } : {} });
+async function baixarAnexo(anexo: { id: string; url?: string }) {
+  const resposta = await fetch(`${BASE_URL}${caminhoDo(anexo)}`, { headers: token() ? { Authorization: `Bearer ${token()}` } : {} });
   if (!resposta.ok) throw new ErroApi("Não foi possível abrir o arquivo.", resposta.status);
   return resposta.blob();
 }
@@ -155,7 +166,7 @@ export function VisualizarAnexo({ anexo, onFechar }: { anexo: Anexo; onFechar: (
 
   useEffect(() => {
     let atual: string | null = null;
-    baixarAnexo(anexo.id)
+    baixarAnexo(anexo)
       .then((blob) => {
         atual = URL.createObjectURL(blob);
         setUrl(atual);
@@ -164,6 +175,7 @@ export function VisualizarAnexo({ anexo, onFechar }: { anexo: Anexo; onFechar: (
     return () => {
       if (atual) URL.revokeObjectURL(atual);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anexo.id]);
 
   const pdf = ehPdf(anexo);
@@ -173,7 +185,7 @@ export function VisualizarAnexo({ anexo, onFechar }: { anexo: Anexo; onFechar: (
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
           <div className="min-w-0">
             <p className="truncate font-semibold text-ink">{anexo.nome}</p>
-            <p className="text-xs text-muted">{anexo.tipo === "RECIBO_ASSINADO" ? "Recibo assinado" : "Comprovante de pagamento"} · enviado em {new Date(anexo.criadoEm).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</p>
+            <p className="text-xs text-muted">{anexo.rotulo ?? (anexo.tipo === "RECIBO_ASSINADO" ? "Recibo assinado" : "Comprovante de pagamento")} · enviado em {new Date(anexo.criadoEm).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {url && (
@@ -214,7 +226,7 @@ export function ListaAnexos({ anexos, onExcluido }: { anexos: Anexo[]; onExcluid
     if (!window.confirm(`Excluir o arquivo "${a.nome}"?`)) return;
     setExcluindo(a.id);
     try {
-      await excluirAnexo(a.id);
+      await excluirAnexo(a);
       onExcluido?.(a.id);
     } catch (e) {
       window.alert(e instanceof ErroApi ? e.message : "Não foi possível excluir.");
@@ -230,7 +242,7 @@ export function ListaAnexos({ anexos, onExcluido }: { anexos: Anexo[]; onExcluid
           <span key={a.id} className="inline-flex max-w-full items-center overflow-hidden rounded-full border border-border bg-white text-xs">
             <button type="button" onClick={() => setVendo(a)} className="flex min-w-0 items-center gap-1 py-1 pl-2.5 pr-2 font-semibold text-primary hover:bg-primary/5" title={a.nome}>
               <span className="rounded bg-primary/10 px-1 text-[10px] font-bold">{ehPdf(a) ? "PDF" : "FOTO"}</span>
-              <span className="truncate">{a.tipo === "RECIBO_ASSINADO" ? "Recibo assinado" : "Comprovante"}</span>
+              <span className="truncate">{a.rotulo ?? (a.tipo === "RECIBO_ASSINADO" ? "Recibo assinado" : "Comprovante")}</span>
             </button>
             {onExcluido && (
               <button type="button" onClick={() => excluir(a)} disabled={excluindo === a.id} aria-label={`Excluir ${a.nome}`} className="border-l border-border px-2 py-1 text-muted hover:bg-danger/5 hover:text-danger disabled:opacity-40">

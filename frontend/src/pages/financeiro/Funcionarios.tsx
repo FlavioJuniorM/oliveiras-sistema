@@ -7,8 +7,8 @@ import { Card } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
 import { Button } from "../../components/ui/Button";
 import { IconeDownload, IconeLapis, IconeLixeira, IconeMais } from "../../components/ui/Icones";
-import type { FolhaFuncionario } from "./folhaPdf";
-import { BotaoAnexar, CampoArquivo, ListaAnexos, enviarAnexo, type Anexo } from "../../components/anexos/Anexos";
+import type { FolhaFuncionario, ReciboMes } from "./folhaPdf";
+import { BotaoAnexar, CampoArquivo, ListaAnexos, enviarAnexo, enviarArquivoPara, type Anexo } from "../../components/anexos/Anexos";
 import { normalizar } from "../../components/fornecedores/fornecedores";
 import { ModalExtras } from "./ExtrasFuncionario";
 
@@ -101,7 +101,7 @@ export function Funcionarios() {
         </p>
         <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
           <Button variante="secundaria" tamanho="grande" className="whitespace-nowrap" onClick={() => setFolha({})}>
-            Folha da semana
+            Folha / recibos
           </Button>
           <Button tamanho="grande" className="whitespace-nowrap" onClick={() => setEdicao({})}>
             <IconeMais tamanho={20} />
@@ -693,10 +693,46 @@ function sabadosParaEscolher() {
   return lista.reverse();
 }
 
+/** Meses para escolher: o atual e os 12 anteriores (AAAA-MM). */
+function mesesParaEscolher() {
+  const hoje = dataLocalISO();
+  const ano = Number(hoje.slice(0, 4));
+  const mes = Number(hoje.slice(5, 7));
+  const lista: string[] = [];
+  for (let i = 0; i <= 12; i++) {
+    const d = new Date(Date.UTC(ano, mes - 1 - i, 1));
+    lista.push(d.toISOString().slice(0, 7));
+  }
+  return lista;
+}
+
+const NOMES_MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const rotuloMes = (mes: string) => `${NOMES_MESES[Number(mes.slice(5, 7)) - 1]} ${mes.slice(0, 4)}`;
+
+type SituacaoMes = "FECHADO" | "PENDENTE_RECIBO" | "PRONTO" | "ABERTO" | "REABERTO";
+
+/** Etiqueta da situação do mês: [texto, classes]. ABERTO não tem etiqueta. */
+const ETIQUETA_MES: Record<SituacaoMes, [string, string] | null> = {
+  FECHADO: ["Mês fechado", "bg-success/10 text-success"],
+  PRONTO: ["Pronto para fechar", "bg-primary/10 text-primary"],
+  PENDENTE_RECIBO: ["Falta recibo do mês", "bg-gold/15 text-gold-texto"],
+  REABERTO: ["Destravado", "bg-danger/10 text-danger"],
+  ABERTO: null,
+};
+
+interface ReciboMesApi extends ReciboMes {
+  situacao: SituacaoMes;
+  status: "ABERTO" | "FECHADO" | "REABERTO";
+}
+
 function ModalFolha({ funcionario, onFechar }: { funcionario?: Funcionario; onFechar: () => void }) {
   const sabados = useMemo(sabadosParaEscolher, []);
+  const meses = useMemo(mesesParaEscolher, []);
+  const [periodo, setPeriodo] = useState<"semana" | "mes">("semana");
   const [sabado, setSabado] = useState(proximoSabado());
+  const [mes, setMes] = useState(dataLocalISO().slice(0, 7));
   const [folhas, setFolhas] = useState<FolhaFuncionario[] | null>(null);
+  const [mensais, setMensais] = useState<ReciboMesApi[] | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [gerando, setGerando] = useState(false);
   const [erro, setErro] = useState("");
@@ -705,21 +741,28 @@ function ModalFolha({ funcionario, onFechar }: { funcionario?: Funcionario; onFe
     let cancelado = false;
     setCarregando(true);
     setErro("");
-    api<FolhaFuncionario[]>(`/funcionarios/folha?sabado=${sabado}${funcionario ? `&funcionarioId=${funcionario.id}` : ""}`)
-      .then((r) => !cancelado && setFolhas(r))
+    const filtro = funcionario ? `&funcionarioId=${funcionario.id}` : "";
+    const busca =
+      periodo === "semana"
+        ? api<FolhaFuncionario[]>(`/funcionarios/folha?sabado=${sabado}${filtro}`).then((r) => !cancelado && setFolhas(r))
+        : api<ReciboMesApi[]>(`/funcionarios/mes?mes=${mes}${filtro}`).then((r) => !cancelado && setMensais(r));
+    busca
       .catch((e) => !cancelado && setErro(e instanceof ErroApi ? e.message : "Não foi possível montar a folha."))
       .finally(() => !cancelado && setCarregando(false));
     return () => {
       cancelado = true;
     };
-  }, [sabado, funcionario]);
+  }, [periodo, sabado, mes, funcionario]);
+
+  const linhas = periodo === "semana" ? folhas : mensais;
 
   async function baixar() {
-    if (!folhas?.length) return;
+    if (!linhas?.length) return;
     setGerando(true);
     try {
-      const { gerarPdfFolha } = await import("./folhaPdf");
-      await gerarPdfFolha(folhas);
+      const pdf = await import("./folhaPdf");
+      if (periodo === "semana") await pdf.gerarPdfFolha(folhas ?? []);
+      else await pdf.gerarPdfReciboMensal(mensais ?? []);
     } catch (e) {
       console.error(e);
       setErro("Não foi possível gerar o PDF.");
@@ -728,26 +771,49 @@ function ModalFolha({ funcionario, onFechar }: { funcionario?: Funcionario; onFe
     }
   }
 
-  const totais = (folhas ?? []).reduce((t, f) => ({ bruto: t.bruto + f.salarioBruto, desc: t.desc + f.totalDescontos, liq: t.liq + f.liquido }), { bruto: 0, desc: 0, liq: 0 });
+  const totais =
+    periodo === "semana"
+      ? (folhas ?? []).reduce((t, f) => ({ bruto: t.bruto + f.salarioBruto, desc: t.desc + f.totalDescontos, liq: t.liq + f.liquido }), { bruto: 0, desc: 0, liq: 0 })
+      : (mensais ?? []).reduce((t, f) => ({ bruto: t.bruto + f.totalBruto, desc: t.desc + f.totalDescontos, liq: t.liq + f.totalLiquido }), { bruto: 0, desc: 0, liq: 0 });
+  const opcao = (ligado: boolean) => `min-h-10 rounded-lg px-3 text-sm font-semibold ${ligado ? "bg-ink text-white" : "text-ink hover:bg-background"}`;
 
   return (
-    <Modal titulo={funcionario ? `Folha de pagamento — ${funcionario.nome}` : "Folha de pagamento da semana"} onFechar={onFechar}>
-      <p className="mt-1 text-sm text-muted">Recibo com salário, descontos e valor líquido para o funcionário conferir e assinar. Sai em 2 vias (empresa e funcionário).</p>
-      <label className="mt-4 flex flex-col gap-1.5 text-sm font-medium text-ink">
-        Sábado do pagamento
-        <select value={sabado} onChange={(e) => setSabado(e.target.value)} className="h-11 rounded-lg border border-border bg-white px-3 text-sm focus:border-primary focus:outline-none">
-          {sabados.map((s) => (
-            <option key={s} value={s}>
-              {formatarDataCalendario(s)}{s === proximoSabado() ? " (este sábado)" : s < proximoSabado() ? " (já passou)" : ""}
-            </option>
-          ))}
-        </select>
-      </label>
+    <Modal titulo={funcionario ? `Folha de pagamento — ${funcionario.nome}` : "Folha de pagamento"} onFechar={onFechar}>
+      <div role="tablist" aria-label="Recibo por semana ou por mês" className="mt-3 grid grid-cols-2 gap-1 rounded-xl border border-border bg-white p-1">
+        <button type="button" role="tab" aria-selected={periodo === "semana"} onClick={() => setPeriodo("semana")} className={opcao(periodo === "semana")}>Semanal</button>
+        <button type="button" role="tab" aria-selected={periodo === "mes"} onClick={() => setPeriodo("mes")} className={opcao(periodo === "mes")}>Mensal</button>
+      </div>
+      <p className="mt-2 text-sm text-muted">
+        {periodo === "semana"
+          ? "Recibo de um sábado com salário, descontos e valor líquido para o funcionário conferir e assinar. Sai em 2 vias (empresa e funcionário)."
+          : "Recibo do mês com todas as semanas, descontos e o total líquido, para o funcionário assinar uma vez só. Depois de assinado, anexe a foto no histórico de pagamentos para validar e fechar o mês."}
+      </p>
+      {periodo === "semana" ? (
+        <label className="mt-4 flex flex-col gap-1.5 text-sm font-medium text-ink">
+          Sábado do pagamento
+          <select value={sabado} onChange={(e) => setSabado(e.target.value)} className="h-11 rounded-lg border border-border bg-white px-3 text-sm focus:border-primary focus:outline-none">
+            {sabados.map((s) => (
+              <option key={s} value={s}>
+                {formatarDataCalendario(s)}{s === proximoSabado() ? " (este sábado)" : s < proximoSabado() ? " (já passou)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <label className="mt-4 flex flex-col gap-1.5 text-sm font-medium text-ink">
+          Mês
+          <select value={mes} onChange={(e) => setMes(e.target.value)} className="h-11 rounded-lg border border-border bg-white px-3 text-sm focus:border-primary focus:outline-none">
+            {meses.map((m) => (
+              <option key={m} value={m}>{rotuloMes(m)}{m === dataLocalISO().slice(0, 7) ? " (este mês)" : ""}</option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {erro && <p role="alert" className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{erro}</p>}
       {carregando && <p className="mt-4 text-sm text-muted">Carregando...</p>}
-      {!carregando && folhas && folhas.length === 0 && <p className="mt-4 rounded-lg bg-background px-3 py-4 text-center text-sm text-muted">Nenhum salário lançado nesse sábado.</p>}
-      {!carregando && folhas && folhas.length > 0 && (
+      {!carregando && linhas && linhas.length === 0 && <p className="mt-4 rounded-lg bg-background px-3 py-4 text-center text-sm text-muted">{periodo === "semana" ? "Nenhum salário lançado nesse sábado." : "Nenhum salário lançado nesse mês."}</p>}
+      {!carregando && linhas && linhas.length > 0 && (
         <div className="mt-4 overflow-x-auto rounded-lg border border-border">
           <table className="w-full min-w-[460px] text-sm">
             <thead>
@@ -755,24 +821,42 @@ function ModalFolha({ funcionario, onFechar }: { funcionario?: Funcionario; onFe
                 <th className="px-3 py-2 font-medium">Funcionário</th>
                 <th className="px-3 py-2 text-right font-medium">Salário</th>
                 <th className="px-3 py-2 text-right font-medium">Descontos</th>
-                <th className="px-3 py-2 text-right font-medium">A receber</th>
+                <th className="px-3 py-2 text-right font-medium">{periodo === "semana" ? "A receber" : "Líquido do mês"}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {folhas.map((f) => (
-                <tr key={f.contaId}>
-                  <td className="px-3 py-2">
-                    <span className="font-semibold text-ink">{f.funcionario.nome}</span>
-                    {f.descontos.length > 0 && <span className="block text-xs text-muted">{f.descontos.map((d) => `${d.rotulo} ${formatarMoeda(d.valor)}`).join(" · ")}</span>}
-                    {f.status === "PAGO" && f.valorPago > 0 && <span className="block text-xs font-semibold text-success">Pago</span>}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right">{formatarMoeda(f.salarioBruto)}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right text-danger">{f.totalDescontos > 0 ? `− ${formatarMoeda(f.totalDescontos)}` : "—"}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right font-bold text-ink">{formatarMoeda(f.liquido)}</td>
-                </tr>
-              ))}
+              {periodo === "semana" &&
+                (folhas ?? []).map((f) => (
+                  <tr key={f.contaId}>
+                    <td className="px-3 py-2">
+                      <span className="font-semibold text-ink">{f.funcionario.nome}</span>
+                      {f.descontos.length > 0 && <span className="block text-xs text-muted">{f.descontos.map((d) => `${d.rotulo} ${formatarMoeda(d.valor)}`).join(" · ")}</span>}
+                      {f.status === "PAGO" && f.valorPago > 0 && <span className="block text-xs font-semibold text-success">Pago</span>}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right">{formatarMoeda(f.salarioBruto)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right text-danger">{f.totalDescontos > 0 ? `− ${formatarMoeda(f.totalDescontos)}` : "—"}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right font-bold text-ink">{formatarMoeda(f.liquido)}</td>
+                  </tr>
+                ))}
+              {periodo === "mes" &&
+                (mensais ?? []).map((r) => {
+                  const etiqueta = ETIQUETA_MES[r.situacao];
+                  const aPagar = r.semanas.filter((s) => s.status !== "PAGO" && !s.todoDescontado && s.liquido > 0).length;
+                  return (
+                    <tr key={r.funcionario.id}>
+                      <td className="px-3 py-2">
+                        <span className="font-semibold text-ink">{r.funcionario.nome}</span>
+                        <span className="block text-xs text-muted">{r.semanas.length} semana(s){aPagar ? ` · ${aPagar} a pagar` : ""}</span>
+                        {etiqueta && <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${etiqueta[1]}`}>{etiqueta[0]}</span>}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right">{formatarMoeda(r.totalBruto)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right text-danger">{r.totalDescontos > 0 ? `− ${formatarMoeda(r.totalDescontos)}` : "—"}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right font-bold text-ink">{formatarMoeda(r.totalLiquido)}</td>
+                    </tr>
+                  );
+                })}
             </tbody>
-            {folhas.length > 1 && (
+            {linhas.length > 1 && (
               <tfoot>
                 <tr className="bg-background font-semibold">
                   <td className="px-3 py-2">Total</td>
@@ -787,9 +871,9 @@ function ModalFolha({ funcionario, onFechar }: { funcionario?: Funcionario; onFe
       )}
       <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button variante="secundaria" onClick={onFechar}>Fechar</Button>
-        <Button tamanho="grande" disabled={!folhas?.length || gerando || carregando} onClick={baixar}>
+        <Button tamanho="grande" disabled={!linhas?.length || gerando || carregando} onClick={baixar}>
           <IconeDownload tamanho={18} />
-          {gerando ? "Gerando PDF..." : folhas && folhas.length > 1 ? `Baixar PDF (${folhas.length} recibos)` : "Baixar PDF para assinar"}
+          {gerando ? "Gerando PDF..." : linhas && linhas.length > 1 ? `Baixar PDF (${linhas.length} recibos)` : periodo === "semana" ? "Baixar PDF para assinar" : "Baixar recibo do mês"}
         </Button>
       </div>
     </Modal>
@@ -812,12 +896,30 @@ interface PagamentoHistorico {
   descontos: Desconto[];
   anexos: Anexo[];
   editavel: boolean;
+  mes: string;
+  mesFechado: boolean;
+}
+
+interface MesHistorico {
+  mes: string;
+  status: "ABERTO" | "FECHADO" | "REABERTO";
+  situacao: SituacaoMes;
+  tudoPago: boolean;
+  reciboValido: boolean;
+  totalLiquido: number;
+  temSemanaAntiga: boolean;
+  fechadoEm: string | null;
+  totalFechado: number | null;
+  reabertoEm: string | null;
+  motivoReabertura: string | null;
+  recibos: { id: string; nome: string; tipoMime: string; tamanho: number; criadoEm: string; totalNoEnvio: number; valeParaOTotal: boolean }[];
 }
 
 interface Historico {
   funcionario: { id: string; nome: string; funcao: string | null; salario: number; registrado: boolean };
   resumo: { totalRecebido: number; totalDescontado: number; semanasPagas: number; semRecibo: number };
   pagamentos: PagamentoHistorico[];
+  meses: MesHistorico[];
 }
 
 const MESES_CURTOS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -862,7 +964,9 @@ function ModalHistorico({ funcionario, onFechar, onFolha }: { funcionario: Funci
     }
   }
 
-  const temRecibo = (p: PagamentoHistorico) => p.anexos.some((a) => a.tipo === "RECIBO_ASSINADO");
+  const infoMes = useMemo(() => new Map((dados?.meses ?? []).map((m) => [m.mes, m])), [dados]);
+  // Recibo da semana assinado, ou recibo do mês assinado anexado
+  const temRecibo = (p: PagamentoHistorico) => p.anexos.some((a) => a.tipo === "RECIBO_ASSINADO") || (infoMes.get(p.mes)?.recibos.length ?? 0) > 0;
   const [mesesAbertos, setMesesAbertos] = useState<Set<string>>(new Set([dataLocalISO().slice(0, 7)]));
   const alternarMes = (chave: string) =>
     setMesesAbertos((atual) => {
@@ -949,10 +1053,17 @@ function ModalHistorico({ funcionario, onFechar, onFolha }: { funcionario: Funci
                   {m.pago > 0 && <span className="rounded-full bg-success/10 px-2 py-0.5 text-success">recebeu {formatarMoeda(m.pago)}</span>}
                   {m.aPagar > 0 && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-primary">a pagar {formatarMoeda(m.aPagar)}</span>}
                   {m.descontos > 0 && <span className="rounded-full bg-danger/10 px-2 py-0.5 text-danger">descontos {formatarMoeda(m.descontos)}</span>}
+                  {(() => {
+                    const e = infoMes.get(m.chave) ? ETIQUETA_MES[infoMes.get(m.chave)!.situacao] : null;
+                    return e ? <span className={`rounded-full px-2 py-0.5 ${e[1]}`}>{e[0]}</span> : null;
+                  })()}
                 </span>
               </span>
               <span className={`shrink-0 text-xl text-muted transition-transform ${mesAberto ? "rotate-90" : ""}`} aria-hidden>›</span>
             </button>
+            {mesAberto && infoMes.get(m.chave) && (
+              <PainelMes info={infoMes.get(m.chave)!} funcionario={funcionario} onMudou={carregar} />
+            )}
             {mesAberto && (
               <ul className="mt-1 flex flex-col gap-2">
                 {m.semanas.map((p) => {
@@ -1017,15 +1128,17 @@ function ModalHistorico({ funcionario, onFechar, onFolha }: { funcionario: Funci
                             <button type="button" onClick={() => baixarRecibo(p.sabado)} disabled={baixando === p.sabado} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-semibold text-ink hover:bg-background disabled:opacity-50">
                               <IconeDownload tamanho={14} />{baixando === p.sabado ? "Gerando..." : "Recibo para assinar (PDF)"}
                             </button>
-                            <BotaoAnexar contaPagarId={p.contaId} tipo="RECIBO_ASSINADO" rotulo="Anexar recibo assinado" onEnviado={carregar} />
-                            <ListaAnexos anexos={p.anexos} onExcluido={carregar} />
+                            {!p.mesFechado && <BotaoAnexar contaPagarId={p.contaId} tipo="RECIBO_ASSINADO" rotulo="Anexar recibo assinado" onEnviado={carregar} />}
+                            <ListaAnexos anexos={p.anexos} onExcluido={p.mesFechado ? undefined : carregar} />
                           </div>
-                          {p.todoDescontado ? (
+                          {p.mesFechado ? (
+                            <p className="mt-3 rounded-lg bg-success/[0.07] px-3 py-2 text-xs text-ink">Mês fechado e travado. Para mexer nesta semana, destrave o mês lá em cima.</p>
+                          ) : p.todoDescontado ? (
                             <p className="mt-3 rounded-lg bg-gold/15 px-3 py-2 text-xs text-ink">Semana sem pagamento: o salário foi todo para os descontos. Se algum desconto foi lançado errado, exclua em “Descontos” que o salário volta.</p>
                           ) : p.editavel ? (
                             <AcertoSemana pagamento={p} funcionario={funcionario} onMudou={carregar} />
                           ) : (
-                            <p className="mt-3 text-xs text-muted">Semana fechada: só dá para alterar a semana atual e as três anteriores. Ainda dá para anexar recibos.</p>
+                            <p className="mt-3 text-xs text-muted">Semana travada: só dá para alterar a semana atual e as três anteriores. Para lançar algo que ficou para trás, destrave o mês lá em cima. Ainda dá para anexar recibos.</p>
                           )}
                         </div>
                       )}
@@ -1038,6 +1151,120 @@ function ModalHistorico({ funcionario, onFechar, onFolha }: { funcionario: Funci
         );
       })}
     </PainelFuncionario>
+  );
+}
+
+// ───────────── Fechamento do mês (recibo mensal, fechar e destravar) ─────────────
+
+function PainelMes({ info, funcionario, onMudou }: { info: MesHistorico; funcionario: Funcionario; onMudou: () => void }) {
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [anexando, setAnexando] = useState(false);
+  const [trabalhando, setTrabalhando] = useState<"" | "pdf" | "enviar" | "fechar" | "destravar">("");
+  const [erro, setErro] = useState("");
+  const fechado = info.status === "FECHADO";
+  const nome = rotuloMes(info.mes).toLowerCase();
+
+  async function executar(tipo: typeof trabalhando, acao: () => Promise<unknown>) {
+    setTrabalhando(tipo);
+    setErro("");
+    try {
+      await acao();
+      onMudou();
+    } catch (e) {
+      setErro(e instanceof ErroApi ? e.message : "Não foi possível concluir.");
+    } finally {
+      setTrabalhando("");
+    }
+  }
+
+  const baixarPdf = () =>
+    executar("pdf", async () => {
+      const recibos = await api<ReciboMes[]>(`/funcionarios/mes?mes=${info.mes}&funcionarioId=${funcionario.id}`);
+      const { gerarPdfReciboMensal } = await import("./folhaPdf");
+      await gerarPdfReciboMensal(recibos);
+    });
+  const enviar = () =>
+    arquivo &&
+    executar("enviar", async () => {
+      await enviarArquivoPara(`/funcionarios/${funcionario.id}/meses/${info.mes}/recibo`, arquivo);
+      setArquivo(null);
+      setAnexando(false);
+    });
+  const fechar = () => {
+    if (!window.confirm(`Fechar o mês de ${nome} de ${funcionario.nome}? As semanas do mês ficam travadas até alguém destravar.`)) return;
+    executar("fechar", () => api(`/funcionarios/${funcionario.id}/meses/${info.mes}/fechar`, { method: "POST" }));
+  };
+  const destravar = () => {
+    const motivo = window.prompt(`Destravar o mês de ${nome} de ${funcionario.nome} para corrigir. Qual o motivo? (opcional)`, "");
+    if (motivo === null) return;
+    executar("destravar", () => api(`/funcionarios/${funcionario.id}/meses/${info.mes}/destravar`, { method: "POST", body: { motivo: motivo.trim() || null } }));
+  };
+
+  const recibos: Anexo[] = info.recibos.map((r) => ({
+    id: r.id,
+    tipo: "RECIBO_ASSINADO",
+    nome: r.nome,
+    tipoMime: r.tipoMime,
+    tamanho: r.tamanho,
+    criadoEm: r.criadoEm,
+    url: `/funcionarios/recibos-mensais/${r.id}`,
+    rotulo: r.valeParaOTotal ? "Recibo do mês" : "Recibo do mês (total antigo)",
+  }));
+  const reciboAntigo = info.recibos.length > 0 && !info.reciboValido;
+
+  const mensagem = fechado
+    ? `Mês fechado${info.fechadoEm ? ` em ${new Date(info.fechadoEm).toLocaleDateString("pt-BR")}` : ""}, com total de ${formatarMoeda(info.totalFechado ?? info.totalLiquido)}. Está travado e salvo; para corrigir algo, destrave o mês.`
+    : info.situacao === "PRONTO"
+      ? "Tudo pago e o recibo do mês assinado já está anexado. Pode fechar o mês."
+      : info.situacao === "PENDENTE_RECIBO"
+        ? reciboAntigo
+          ? "Tudo pago, mas o total do mês mudou depois do recibo anexado. Gere o recibo de novo, colete a assinatura e anexe a foto para fechar."
+          : "Tudo pago. Falta anexar a foto do recibo do mês assinado para validar e fechar."
+        : info.status === "REABERTO"
+          ? `Mês destravado${info.reabertoEm ? ` em ${new Date(info.reabertoEm).toLocaleDateString("pt-BR")}` : ""}${info.motivoReabertura ? ` (${info.motivoReabertura})` : ""}. Depois de corrigir e pagar tudo, anexe o recibo do mês assinado e feche de novo.`
+          : info.tudoPago
+            ? "Tudo pago."
+            : "Ainda tem semana a pagar neste mês. Depois de pagar tudo, gere o recibo do mês, colete a assinatura, anexe a foto e feche.";
+  const podeDestravar = fechado || (info.temSemanaAntiga && info.status !== "REABERTO");
+
+  return (
+    <div className={`mt-1 rounded-xl border-2 px-3 py-3 text-sm sm:px-4 ${fechado ? "border-success/30 bg-success/[0.04]" : info.situacao === "PENDENTE_RECIBO" ? "border-gold/40 bg-gold/[0.06]" : "border-border bg-white"}`}>
+      <p className="text-[11px] font-bold uppercase tracking-widest text-muted">Fechamento de {nome}</p>
+      <p className="mt-1 text-ink">{mensagem}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button type="button" onClick={baixarPdf} disabled={!!trabalhando} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-semibold text-ink hover:bg-background disabled:opacity-50">
+          <IconeDownload tamanho={14} />{trabalhando === "pdf" ? "Gerando..." : "Recibo do mês para assinar (PDF)"}
+        </button>
+        {!fechado && !anexando && (
+          <button type="button" onClick={() => setAnexando(true)} className="inline-flex items-center gap-1 rounded-full border border-dashed border-primary/50 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/5">
+            Anexar recibo do mês assinado
+          </button>
+        )}
+        <ListaAnexos anexos={recibos} onExcluido={fechado ? undefined : () => onMudou()} />
+      </div>
+      {anexando && !fechado && (
+        <div className="mt-2 rounded-lg border border-border bg-background p-3">
+          <CampoArquivo arquivo={arquivo} onChange={setArquivo} rotulo="Recibo do mês assinado" dica="Foto do recibo do mês assinado pelo funcionário" />
+          <div className="mt-2 flex justify-end gap-2">
+            <button type="button" onClick={() => { setAnexando(false); setArquivo(null); }} className="h-10 rounded-lg px-3 text-sm font-semibold text-muted hover:bg-white">Cancelar</button>
+            <button type="button" onClick={enviar} disabled={!arquivo || !!trabalhando} className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50">{trabalhando === "enviar" ? "Enviando..." : "Salvar recibo"}</button>
+          </div>
+        </div>
+      )}
+      {(info.situacao === "PRONTO" || podeDestravar) && (
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          {info.situacao === "PRONTO" && (
+            <Button onClick={fechar} disabled={!!trabalhando}>{trabalhando === "fechar" ? "Fechando..." : `Fechar ${nome}`}</Button>
+          )}
+          {podeDestravar && (
+            <button type="button" onClick={destravar} disabled={!!trabalhando} className="h-11 rounded-lg border border-border bg-white px-4 text-sm font-semibold text-ink hover:bg-background disabled:opacity-50">
+              {trabalhando === "destravar" ? "Destravando..." : "Destravar mês para corrigir"}
+            </button>
+          )}
+        </div>
+      )}
+      {erro && <p role="alert" className="mt-2 text-sm text-danger">{erro}</p>}
+    </div>
   );
 }
 

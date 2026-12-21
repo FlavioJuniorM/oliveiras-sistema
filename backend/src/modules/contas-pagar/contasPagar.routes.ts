@@ -199,8 +199,14 @@ contasPagarRouter.patch("/:id/recorrencia", async (req, res) => {
 });
 
 contasPagarRouter.patch("/:id/cancelar", async (req, res) => {
-  const conta = await excluirLancamentoContaPagar(req.params.id, req.usuario!.id);
-  return res.json(conta);
+  try {
+    const conta = await excluirLancamentoContaPagar(req.params.id, req.usuario!.id);
+    return res.json(conta);
+  } catch (erro) {
+    if (erro instanceof ErroContaPagar) return res.status(400).json({ erro: erro.message });
+    console.error(erro);
+    return res.status(500).json({ erro: "Erro interno ao cancelar a conta." });
+  }
 });
 
 const alterarContaPagarSchema = z.object({
