@@ -1,5 +1,5 @@
 import { prisma } from "../../config/database";
-import { dataNaLoja, FUSO_LOJA, hojeCalendario, periodoNaLoja } from "../../shared/datas";
+import { dataNaLoja, fimDeHojeNaLoja, FUSO_LOJA, hojeCalendario, menorInstante, periodoNaLoja } from "../../shared/datas";
 
 /**
  * Relatório gerencial completo de um período (datas "AAAA-MM-DD", dias inteiros no horário de Brasília).
@@ -62,7 +62,8 @@ async function numerosBase(inicio: string, fim: string) {
       orderBy: { criadoEm: "asc" },
     }),
     prisma.contaPagar.findMany({
-      where: { dataPagamento: { gte: instantes.inicio, lte: instantes.fim }, status: { in: ["PAGO", "PARCIAL"] } },
+      // Pagamento agendado para depois de hoje ainda não saiu do caixa
+      where: { dataPagamento: { gte: instantes.inicio, lte: menorInstante(instantes.fim, fimDeHojeNaLoja()) }, status: { in: ["PAGO", "PARCIAL"] } },
       select: { valorPago: true, juros: true, dataPagamento: true, categoria: true, fornecedor: true, funcionarioId: true },
     }),
     prisma.pedido.findMany({

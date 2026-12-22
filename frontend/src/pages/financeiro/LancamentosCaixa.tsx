@@ -57,7 +57,7 @@ export function LancamentosCaixa() {
   const [diaSelecionado, setDiaSelecionado] = useState(hoje);
   const [lancamentos, setLancamentos] = useState<LancamentoCaixa[]>([]);
   const [entregues, setEntregues] = useState<PedidosDoDiaCaixa[]>([]);
-  const [contasPagas, setContasPagas] = useState<{ total: number; quantidade: number; salarios: number; juros?: number; salariosSemanais?: number; semanasPagas?: number; extras?: number; quantidadeExtras?: number }>({ total: 0, quantidade: 0, salarios: 0 });
+  const [contasPagas, setContasPagas] = useState<{ total: number; quantidade: number; salarios: number; juros?: number; salariosSemanais?: number; semanasPagas?: number; extras?: number; quantidadeExtras?: number; agendadas?: { total: number; quantidade: number } }>({ total: 0, quantidade: 0, salarios: 0 });
   const [sangriasGerais, setSangriasGerais] = useState<{ id: string; valor: number; descricao: string | null }[]>([]);
   const [janelaSangria, setJanelaSangria] = useState(false);
   const [imprimindo, setImprimindo] = useState(false);
@@ -76,7 +76,7 @@ export function LancamentosCaixa() {
       const [manuais, pedidosEntregues, pagas, gerais] = await Promise.all([
         api<LancamentoCaixa[]>(`/caixa/lancamentos?mes=${chaveMes}`),
         api<PedidosDoDiaCaixa[]>(`/caixa/pedidos-entregues?mes=${chaveMes}`),
-        api<{ total: number; quantidade: number; salarios: number; juros?: number; salariosSemanais?: number; semanasPagas?: number; extras?: number; quantidadeExtras?: number }>(`/caixa/contas-pagas?mes=${chaveMes}`).catch(() => ({ total: 0, quantidade: 0, salarios: 0 })),
+        api<{ total: number; quantidade: number; salarios: number; juros?: number; salariosSemanais?: number; semanasPagas?: number; extras?: number; quantidadeExtras?: number; agendadas?: { total: number; quantidade: number } }>(`/caixa/contas-pagas?mes=${chaveMes}`).catch(() => ({ total: 0, quantidade: 0, salarios: 0 })),
         api<{ id: string; valor: number; descricao: string | null }[]>(`/caixa/sangrias-mes?mes=${chaveMes}`).catch(() => []),
       ]);
       setSangriasGerais(gerais);
@@ -230,6 +230,7 @@ export function LancamentosCaixa() {
               <p className="text-xs text-muted">Contas pagas no mês</p>
               <p className="whitespace-nowrap font-display text-lg text-danger sm:text-xl">− {formatarMoeda(contasPagas.total)}</p>
               <p className="text-[11px] text-muted">{contasPagas.quantidade} conta(s){contasPagas.salarios > 0 ? ` · inclui salários` : ""}{contasPagas.juros ? ` · ${formatarMoeda(contasPagas.juros)} de juros` : ""}</p>
+              {(contasPagas.agendadas?.quantidade ?? 0) > 0 && <p className="text-[11px] text-blue-700">{contasPagas.agendadas!.quantidade} agendada(s) para depois de hoje: {formatarMoeda(contasPagas.agendadas!.total)} · só entram no dia do pagamento</p>}
             </div>
             <div className="rounded-lg bg-gold/[0.12] px-3 py-2.5">
               <p className="text-xs text-muted">Salários do mês</p>

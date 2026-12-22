@@ -1,4 +1,4 @@
-import { hojeCalendario, periodoNaLoja } from "../../shared/datas";
+import { fimDeHojeNaLoja, hojeCalendario, menorInstante, periodoNaLoja } from "../../shared/datas";
 import { prisma } from "../../config/database";
 
 interface PeriodoInput {
@@ -128,11 +128,17 @@ export async function relatorioClientes({ inicio, fim }: PeriodoInput) {
 
 /** Visão financeira consolidada: recebido, a receber, vencido, contas a pagar, fluxo. */
 export async function relatorioFinanceiro({ inicio, fim }: PeriodoInput) {
-  const [pagamentosRecebidos, contasReceber, contasPagar] = await Promise.all([
+  const [pagamentosRecebidos, contasReceber, contasPagar, contasPagas] = await Promise.all([
     prisma.pagamento.findMany({ where: { criadoEm: { gte: inicio, lte: fim } } }),
     prisma.contaReceber.findMany({ where: { status: { not: "CANCELADO" } } }),
     prisma.contaPagar.findMany({
       where: { dataLancamento: { gte: inicio, lte: fim } },
+    }),
+    // Saídas = o que foi pago no período, pelo dia do pagamento (não pelo dia em que a nota foi lançada).
+    // Pagamento agendado para depois de hoje ainda não saiu.
+    prisma.contaPagar.findMany({
+      where: { dataPagamento: { gte: inicio, lte: menorInstante(fim, fimDeHojeNaLoja()) }, status: { in: ["PAGO", "PARCIAL"] }, valorPago: { gt: 0 } },
+      select: { valorPago: true, juros: true },
     }),
   ]);
 
@@ -147,9 +153,7 @@ export async function relatorioFinanceiro({ inicio, fim }: PeriodoInput) {
     .reduce((s, c) => s + Number(c.saldo), 0);
 
   const totalContasPagar = contasPagar.reduce((s, c) => s + Number(c.valor), 0);
-  const totalContasPagarPagas = contasPagar
-    .filter((c) => c.status === "PAGO")
-    .reduce((s, c) => s + Number(c.valor), 0);
+  const totalContasPagarPagas = contasPagas.reduce((s, c) => s + Number(c.valorPago) + Number(c.juros), 0);
 
   return {
     totalRecebido: Number(totalRecebido.toFixed(2)),

@@ -47,6 +47,21 @@ export function periodoNaLoja(inicio: string, fim: string) {
   return { inicio: inicioInstante, fim: fimInstante };
 }
 
+/**
+ * Último instante de hoje (23:59:59.999 em Brasília).
+ * Conta a pagar com data de pagamento depois disso é pagamento AGENDADO: ainda não saiu do caixa,
+ * então não entra em fechamento, relatório nem saldo até o dia chegar.
+ */
+export function fimDeHojeNaLoja(instante: Date = new Date()) {
+  const hoje = dataNaLoja(instante);
+  return periodoNaLoja(hoje, hoje).fim;
+}
+
+/** O menor de dois instantes (para cortar períodos em "até hoje"). */
+export function menorInstante(a: Date, b: Date) {
+  return a.getTime() <= b.getTime() ? a : b;
+}
+
 /** "03/11/2026 18:10" — instante no horário de Brasília. */
 export function formatarDataHoraLoja(instante: Date | string) {
   return new Date(instante)

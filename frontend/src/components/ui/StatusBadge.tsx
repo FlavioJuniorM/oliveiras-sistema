@@ -2,6 +2,8 @@ import { StatusPagamentoPedido } from "../../types";
 
 const CONFIG: Record<string, { rotulo: string; cor: string; ponto: string }> = {
   PAGO: { rotulo: "Pago", cor: "text-success bg-success/10", ponto: "bg-success" },
+  // Conta a pagar com pagamento marcado para um dia que ainda não chegou
+  AGENDADO: { rotulo: "Agendado", cor: "text-blue-700 bg-blue-100", ponto: "bg-blue-700" },
   DISPONIVEL: { rotulo: "Disponível", cor: "text-success bg-success/10", ponto: "bg-success" },
   PENDENTE: { rotulo: "Pendente", cor: "text-gold-texto bg-gold/10", ponto: "bg-gold" },
   PARCIALMENTE_PAGO: { rotulo: "Parcial", cor: "text-gold-texto bg-gold/10", ponto: "bg-gold" },

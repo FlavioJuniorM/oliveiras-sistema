@@ -5,7 +5,7 @@ import { prisma } from "../../config/database";
 import { autenticar } from "../../middlewares/autenticacao";
 import { somentePapel } from "../../middlewares/permissoes";
 import { registrarLog } from "../../shared/registrarLog";
-import { dataNaLoja, formatarDataCalendario, hojeCalendario, periodoNaLoja } from "../../shared/datas";
+import { dataNaLoja, fimDeHojeNaLoja, formatarDataCalendario, hojeCalendario, menorInstante, periodoNaLoja } from "../../shared/datas";
 
 /**
  * Totais do caixa lançados à mão (copiados do sistema de caixa da loja).
@@ -226,10 +226,19 @@ caixaRouter.get("/contas-pagas", async (req, res) => {
   const [ano, numeroMes] = mes.split("-").map(Number);
   const ultimoDia = new Date(Date.UTC(ano, numeroMes, 0)).getUTCDate();
   const { inicio, fim } = periodoNaLoja(`${mes}-01`, `${mes}-${String(ultimoDia).padStart(2, "0")}`);
-  const contas = await prisma.contaPagar.findMany({
-    where: { dataPagamento: { gte: inicio, lte: fim }, status: { in: ["PAGO", "PARCIAL"] }, valorPago: { gt: 0 } },
-    select: { valorPago: true, funcionarioId: true, funcionarioExtraId: true, juros: true },
-  });
+  // Pagamento com data futura é agendado: só entra no caixa no dia em que for pago
+  const fimHoje = fimDeHojeNaLoja();
+  const [contas, agendadas] = await Promise.all([
+    prisma.contaPagar.findMany({
+      where: { dataPagamento: { gte: inicio, lte: menorInstante(fim, fimHoje) }, status: { in: ["PAGO", "PARCIAL"] }, valorPago: { gt: 0 } },
+      select: { valorPago: true, funcionarioId: true, funcionarioExtraId: true, juros: true },
+    }),
+    prisma.contaPagar.findMany({
+      where: { dataPagamento: { gt: fimHoje, gte: inicio, lte: fim }, status: { in: ["PAGO", "PARCIAL"] }, valorPago: { gt: 0 } },
+      select: { valorPago: true, juros: true },
+    }),
+  ]);
+  const totalAgendado = agendadas.reduce((t, c) => t + Number(c.valorPago) + Number(c.juros), 0);
   // Juros/multa de boleto pago atrasado também saíram do caixa
   const juros = contas.reduce((t, c) => t + Number(c.juros), 0);
   const total = contas.reduce((t, c) => t + Number(c.valorPago), 0) + juros;
@@ -247,6 +256,8 @@ caixaRouter.get("/contas-pagas", async (req, res) => {
     quantidade: contas.length,
     salarios: Math.round(salarios * 100) / 100,
     juros: Math.round(juros * 100) / 100,
+    // Agendadas para depois de hoje neste mês: ainda não saíram, não estão no total
+    agendadas: { total: Math.round(totalAgendado * 100) / 100, quantidade: agendadas.length },
   });
 });
 
@@ -314,7 +325,8 @@ caixaRouter.get("/geral", async (_req, res) => {
       orderBy: { criadoEm: "asc" },
     }),
     prisma.contaPagar.findMany({
-      where: { dataPagamento: { not: null }, status: { in: ["PAGO", "PARCIAL"] }, valorPago: { gt: 0 } },
+      // Só o que já foi pago até hoje (pagamento agendado para depois não saiu do caixa)
+      where: { dataPagamento: { not: null, lte: fimDeHojeNaLoja() }, status: { in: ["PAGO", "PARCIAL"] }, valorPago: { gt: 0 } },
       select: { dataPagamento: true, valorPago: true, juros: true, funcionarioId: true, funcionarioExtraId: true },
     }),
   ]);
