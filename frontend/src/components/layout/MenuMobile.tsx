@@ -27,6 +27,7 @@ const MAIS_ADMIN = [
   { rotulo: "Contas a Pagar", para: "/financeiro/contas-a-pagar" },
   { rotulo: "Fornecedores", para: "/financeiro/fornecedores" },
   { rotulo: "Funcionários", para: "/financeiro/funcionarios" },
+  { rotulo: "Talões", para: "/financeiro/taloes" },
   { rotulo: "Relatórios", para: "/relatorios" },
   { rotulo: "Usuários", para: "/usuarios" },
   { rotulo: "Configurações", para: "/configuracoes" },

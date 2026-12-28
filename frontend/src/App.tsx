@@ -19,6 +19,7 @@ import { MinhaSenha } from "./pages/MinhaSenha";
 import { FechamentoCaixa } from "./pages/financeiro/FechamentoCaixa";
 import { Fornecedores } from "./pages/financeiro/Fornecedores";
 import { Funcionarios } from "./pages/financeiro/Funcionarios";
+import { Taloes } from "./pages/taloes/Taloes";
 
 export default function App() {
   return (
@@ -87,6 +88,14 @@ export default function App() {
             element={
               <RotaProtegida somenteAdmin>
                 <Fornecedores />
+              </RotaProtegida>
+            }
+          />
+          <Route
+            path="/financeiro/taloes"
+            element={
+              <RotaProtegida somenteAdmin>
+                <Taloes />
               </RotaProtegida>
             }
           />

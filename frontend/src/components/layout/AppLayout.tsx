@@ -14,6 +14,7 @@ const TITULOS: Record<string, string> = {
   "/financeiro/contas-a-pagar": "Contas a Pagar",
   "/financeiro/fornecedores": "Fornecedores",
   "/financeiro/funcionarios": "Funcionários",
+  "/financeiro/taloes": "Talões",
   "/relatorios": "Relatórios",
   "/usuarios": "Usuários",
   "/configuracoes": "Configurações",
