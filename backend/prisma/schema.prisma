@@ -171,6 +171,8 @@ model Pedido {
   vencimento          DateTime?
   // Pedido para outro dia (encomenda). Vazio = pedido para o dia em que foi anotado.
   dataAgendada        DateTime?               @map("data_agendada") @db.Date
+  // Lançado pela aba Talões (talão digital das entregas para bares e restaurantes)
+  talao               Boolean                 @default(false)
   criadoEm            DateTime                @default(now()) @map("criado_em")
 
   itens           PedidoItem[]
@@ -180,6 +182,7 @@ model Pedido {
   statusHistorico PedidoStatusHistorico[]
 
   @@index([dataAgendada])
+  @@index([talao, criadoEm])
   @@map("pedidos")
 }
 

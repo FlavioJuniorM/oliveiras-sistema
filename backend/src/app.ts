@@ -19,6 +19,7 @@ import { fornecedoresRouter } from "./modules/fornecedores/fornecedores.routes";
 import { funcionariosRouter } from "./modules/funcionarios/funcionarios.routes";
 import { anexosRouter } from "./modules/anexos/anexos.routes";
 import { avisosRouter } from "./modules/avisos/avisos.routes";
+import { taloesRouter } from "./modules/taloes/taloes.routes";
 
 export const app = express();
 // Atrás do proxy da Vercel: necessário para enxergar o IP real do cliente
@@ -68,6 +69,7 @@ app.use("/fornecedores", fornecedoresRouter);
 app.use("/funcionarios", funcionariosRouter);
 app.use("/anexos", anexosRouter);
 app.use("/avisos", avisosRouter);
+app.use("/taloes", taloesRouter);
 
 // MVP completo (seção 21). Próximas melhorias possíveis: estoque, integração fiscal
 // (NF-e/NFC-e), integração com Pix, WhatsApp e outras automações.
